@@ -30,6 +30,7 @@ Aplikasi pencatat aktivitas harian bergaya Notion: kalender 24 jam (Hari / Mingg
 4. **Verifikasi email** (aktif secara default):
    - **Authentication → URL Configuration**: isi **Site URL** dengan `http://localhost:3000` saat pengembangan, lalu ganti ke domain Vercel saat production. Tambahkan juga `http://localhost:3000/**` dan `https://<app>.vercel.app/**` ke **Redirect URLs**.
    - **Authentication → Emails → Templates → Confirm signup**: isi subject `Verifikasi dailyactivityrecord`, lalu tempel isi [`supabase/email-templates/confirm-signup.html`](supabase/email-templates/confirm-signup.html) ke kolom body. Template ini memakai alur `token_hash` ke `/auth/confirm`, sehingga link verifikasi bisa dibuka dari browser atau perangkat lain.
+   - **Authentication → Emails → Templates → Reset Password**: isi subject `Reset password dailyactivityrecord`, lalu tempel isi [`supabase/email-templates/reset-password.html`](supabase/email-templates/reset-password.html). Link-nya membuka `/reset-password` untuk membuat password baru.
    - Email bawaan Supabase hanya terkirim ke alamat anggota tim di organisasi Supabase kamu, dan jumlahnya dibatasi per jam. Untuk pengguna sungguhan, pasang SMTP sendiri (mis. Resend, Brevo, atau Gmail SMTP) di **Authentication → Emails → SMTP Settings**.
    - Jika ingin langsung masuk tanpa verifikasi saat testing, matikan *Confirm email* di **Authentication → Sign In / Providers → Email**.
 

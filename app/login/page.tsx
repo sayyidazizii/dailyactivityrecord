@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Loader2, MailCheck } from "lucide-react";
+import { ArrowLeft, KeyRound, Loader2, MailCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import Logo from "@/components/Logo";
 
-type Mode = "signin" | "signup" | "check-email";
+type Mode = "signin" | "signup" | "check-email" | "forgot" | "forgot-sent";
 
 const RESEND_COOLDOWN = 60;
 
@@ -26,9 +26,15 @@ export default function LoginPage() {
 
   // Pesan dari redirect (mis. link verifikasi kedaluwarsa)
   useEffect(() => {
-    const err = new URLSearchParams(window.location.search).get("error");
+    const q = new URLSearchParams(window.location.search);
+    const err = q.get("error");
+    if (q.get("mode") === "forgot") setMode("forgot");
     if (err === "verify" || err === "auth") {
       setError("Link verifikasi tidak valid atau sudah kedaluwarsa. Masuk untuk mengirim ulang email verifikasi.");
+    }
+    if (err === "recovery") {
+      setMode("forgot");
+      setError("Link reset password tidak valid atau sudah kedaluwarsa. Minta link baru di bawah.");
     }
   }, []);
 
@@ -52,6 +58,22 @@ export default function LoginPage() {
     setResending(false);
     if (error) return setError(translateError(error.message));
     setInfo(`Email verifikasi dikirim ulang ke ${email}.`);
+    setCooldown(RESEND_COOLDOWN);
+  }
+
+  async function sendReset(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!email || cooldown > 0) return;
+    setLoading(true);
+    setError(null);
+    setInfo(null);
+    const { error } = await createClient().auth.resetPasswordForEmail(email, {
+      // dipakai bila template email masih bawaan ({{ .ConfirmationURL }})
+      redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+    });
+    setLoading(false);
+    if (error) return setError(translateError(error.message));
+    setMode("forgot-sent");
     setCooldown(RESEND_COOLDOWN);
   }
 
@@ -101,6 +123,73 @@ export default function LoginPage() {
       setMode("check-email");
       setCooldown(RESEND_COOLDOWN);
     }
+  }
+
+  if (mode === "forgot" || mode === "forgot-sent") {
+    const sent = mode === "forgot-sent";
+    return (
+      <Shell>
+        <button
+          onClick={() => {
+            setMode("signin");
+            setError(null);
+            setInfo(null);
+          }}
+          className="-mt-1 mb-4 inline-flex items-center gap-1 text-sm text-graphite hover:text-ink"
+        >
+          <ArrowLeft size={15} /> Kembali ke masuk
+        </button>
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-skytint text-notion">
+          {sent ? <MailCheck size={24} /> : <KeyRound size={22} />}
+        </div>
+        <h1 className="mt-4 text-[22px] font-bold tracking-[-0.242px]">{sent ? "Cek email kamu" : "Lupa password?"}</h1>
+        {sent ? (
+          <>
+            <p className="mt-2 text-sm text-graphite">
+              Jika <span className="font-medium text-ink">{email}</span> terdaftar, kami sudah mengirim link untuk membuat
+              password baru. Link berlaku 1 jam dan bisa dibuka dari perangkat mana saja.
+            </p>
+            <p className="mt-2 text-xs text-stone">Tidak ada di kotak masuk? Cek folder Spam atau Promosi.</p>
+            {error && <p className="mt-4 rounded-md bg-[#fde5e1] px-3 py-2 text-sm text-vermillion">{error}</p>}
+            <button
+              onClick={() => sendReset()}
+              disabled={loading || cooldown > 0}
+              className="btn btn-ghost-blue mt-6 w-full py-2"
+            >
+              {loading && <Loader2 size={16} className="animate-spin" />}
+              {cooldown > 0 ? `Kirim ulang dalam ${cooldown} dtk` : "Kirim ulang link"}
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="mt-1 text-sm text-graphite">
+              Masukkan email akunmu. Kami akan mengirim link untuk membuat password baru.
+            </p>
+            <form onSubmit={sendReset} className="mt-6 space-y-4">
+              <div className="space-y-1.5">
+                <label className="label" htmlFor="forgot-email">Email</label>
+                <input
+                  id="forgot-email"
+                  type="email"
+                  required
+                  autoFocus
+                  className="input"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="kamu@email.com"
+                  autoComplete="email"
+                />
+              </div>
+              {error && <p className="rounded-md bg-[#fde5e1] px-3 py-2 text-sm text-vermillion">{error}</p>}
+              <button type="submit" disabled={loading || cooldown > 0} className="btn btn-primary w-full py-2">
+                {loading && <Loader2 size={16} className="animate-spin" />}
+                {cooldown > 0 ? `Tunggu ${cooldown} dtk` : "Kirim link reset"}
+              </button>
+            </form>
+          </>
+        )}
+      </Shell>
+    );
   }
 
   if (mode === "check-email") {
@@ -162,7 +251,23 @@ export default function LoginPage() {
             onChange={(e) => setEmail(e.target.value)} placeholder="kamu@email.com" autoComplete="email" />
         </div>
         <div className="space-y-1.5">
-          <label className="label" htmlFor="password">Password</label>
+          <div className="flex items-center justify-between">
+            <label className="label" htmlFor="password">Password</label>
+            {mode === "signin" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("forgot");
+                  setError(null);
+                  setInfo(null);
+                  setNeedsConfirm(false);
+                }}
+                className="text-[12px] font-medium text-notion hover:underline"
+              >
+                Lupa password?
+              </button>
+            )}
+          </div>
           <input id="password" type="password" required minLength={6} className="input" value={password}
             onChange={(e) => setPassword(e.target.value)} placeholder="Minimal 6 karakter"
             autoComplete={mode === "signin" ? "current-password" : "new-password"} />
@@ -171,6 +276,18 @@ export default function LoginPage() {
         {error && (
           <div className="rounded-md bg-[#fde5e1] px-3 py-2 text-sm text-vermillion">
             {error}
+            {!needsConfirm && mode === "signin" && error === "Email atau password salah." && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("forgot");
+                  setError(null);
+                }}
+                className="mt-1 block font-medium underline"
+              >
+                Lupa password? Reset di sini
+              </button>
+            )}
             {needsConfirm && (
               <button
                 type="button"
@@ -216,7 +333,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <Link href="/" className="mb-8">
         <Logo />
       </Link>
-      <div className="card w-full max-w-[400px] p-7">{children}</div>
+      <div className="card w-full max-w-[400px] p-6 sm:p-7">{children}</div>
     </main>
   );
 }

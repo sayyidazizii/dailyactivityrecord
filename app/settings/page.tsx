@@ -4,6 +4,7 @@ import AppShell from "@/components/AppShell";
 import ProfileForm from "@/components/ProfileForm";
 import CategoryManager from "@/components/CategoryManager";
 import AccessLogList from "@/components/AccessLogList";
+import ChangePasswordCard from "@/components/ChangePasswordCard";
 import { getSessionProfile } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Pengaturan" };
@@ -22,6 +23,7 @@ export default async function SettingsPage() {
             <>
               <ProfileForm profile={profile} email={user.email ?? ""} />
               <CategoryManager userId={user.id} />
+              <ChangePasswordCard />
               <AccessLogList userId={user.id} />
             </>
           ) : (

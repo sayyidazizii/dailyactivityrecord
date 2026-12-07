@@ -1,0 +1,95 @@
+# Daily Activity Record
+
+Aplikasi pencatat aktivitas harian bergaya Notion: kalender 24 jam (Hari / Minggu / Bulan / Agenda), detail tiap aktivitas, foto opsional (boleh lebih dari satu), login multi-user dengan data terpisah, serta profil publik yang bisa dilihat orang lain.
+
+**Stack:** Next.js 15 (App Router) · Supabase (Auth, Postgres + RLS, Storage) · Tailwind CSS v4 · deploy di Vercel.
+
+## Fitur
+
+- **Kalender 24 jam**
+  - **Hari**: timeline 00:00–23:59, dengan panel daftar di samping: aktivitas yang *sedang berlangsung*, *berikutnya*, checklist selesai, dan ringkasan waktu per kategori.
+  - **Minggu**: 7 kolom × 24 jam. Aktivitas yang bertabrakan ditampilkan berdampingan.
+  - **Bulan**: grid bulanan. Klik tanggal untuk membuka tampilan Hari.
+  - **Agenda**: daftar per hari dalam satu minggu.
+  - Garis merah menandai jam sekarang. Klik slot kosong untuk membuat aktivitas di jam itu.
+- **Kategori dinamis per pengguna**: setiap akun mendapat 7 kategori bawaan (Bekerja, Belajar, Olahraga, Istirahat, Pribadi, Sosial, Lainnya). Nama, emoji, warna (10 pilihan), dan urutannya bisa diubah, ditambah, atau dihapus di **Pengaturan → Kategori aktivitas**. Kategori baru juga bisa dibuat langsung dari panel aktivitas lewat tombol **+ Baru**. Jika sebuah kategori dihapus, aktivitasnya tetap ada dan menjadi "Tanpa kategori".
+- **Detail aktivitas** (panel samping ala Notion): judul, kategori, status (Direncanakan, Sedang berjalan, Selesai, Dilewati), tanggal, jam mulai/selesai (bisa melewati tengah malam), dan catatan.
+- **Foto opsional**: 0–10 foto per aktivitas, maks 5 MB per foto, bisa diseret ke panel. Klik foto untuk membuka lightbox.
+- **Multi-user**: setiap akun hanya bisa membaca dan mengubah datanya sendiri. Ini dijaga oleh Row Level Security di database, bukan hanya oleh UI.
+- **Profil publik**: aktifkan di Pengaturan. Orang lain (termasuk yang belum login) bisa melihat kalender dan foto di `/u/username` tanpa bisa mengubahnya. Halaman `/explore` menampilkan semua profil publik.
+
+## 1. Siapkan Supabase
+
+1. Buat project di [supabase.com](https://supabase.com).
+2. Buka **SQL Editor → New query**, tempel seluruh isi [`supabase/schema.sql`](supabase/schema.sql), lalu **Run**. Skrip ini membuat:
+   - tabel `profiles`, `categories`, `activities`, `activity_photos` beserta RLS;
+   - trigger yang membuat profil dan kategori bawaan otomatis saat user mendaftar;
+   - migrasi otomatis dari versi lama (kolom teks `category` → `category_id`). Skrip ini aman dijalankan ulang;
+   - bucket storage privat `activity-photos` beserta policy-nya.
+3. Buka **Project Settings → API**, salin **Project URL** dan **anon / publishable key**.
+4. (Opsional, untuk pengembangan) Di **Authentication → Sign In / Providers → Email**, matikan *Confirm email* agar bisa langsung masuk tanpa verifikasi email.
+
+## 2. Jalankan secara lokal
+
+```bash
+npm install
+cp .env.example .env.local   # lalu isi URL & key dari Supabase
+npm run dev
+```
+
+Buka http://localhost:3000.
+
+## 3. Push ke GitHub
+
+```bash
+git init
+git add .
+git commit -m "Initial commit"
+git branch -M main
+git remote add origin https://github.com/<username>/daily-activity-record.git
+git push -u origin main
+```
+
+File `.env.local` sudah ada di `.gitignore`, jadi key tidak ikut ter-push.
+
+## 4. Deploy ke Vercel
+
+1. Di [vercel.com/new](https://vercel.com/new), import repo GitHub tadi. Framework akan terdeteksi otomatis sebagai Next.js.
+2. Di **Environment Variables**, isi:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+3. Klik **Deploy**.
+4. Kembali ke Supabase, buka **Authentication → URL Configuration**:
+   - **Site URL**: `https://nama-app.vercel.app`
+   - **Redirect URLs**: tambahkan `https://nama-app.vercel.app/auth/callback` dan `http://localhost:3000/auth/callback`
+
+## Struktur
+
+```
+app/
+  page.tsx              landing
+  login/                masuk & daftar
+  auth/callback|signout route handler auth
+  calendar/             kalender milik sendiri (perlu login)
+  settings/             profil, username, publik/privat
+  explore/              daftar profil publik
+  u/[username]/         profil publik (hanya lihat)
+components/
+  AppShell.tsx          sidebar ala Notion
+  calendar/
+    CalendarApp.tsx     toolbar, navigasi, pengambilan data
+    TimeGrid.tsx        grid 24 jam (Hari & Minggu)
+    DayPanel.tsx        daftar + ringkasan di tampilan Hari
+    MonthView.tsx, AgendaView.tsx, ActivityRow.tsx
+    ActivityPanel.tsx   detail/edit aktivitas + upload foto
+lib/
+  supabase/             client browser, server, middleware
+  categories.ts         kategori & status (label, warna)
+  date.ts               util tanggal (minggu dimulai Senin)
+supabase/schema.sql     skema + RLS + storage
+```
+
+## Keamanan data
+
+- Semua tabel memakai RLS. `select` hanya diizinkan untuk pemilik data atau bila profil pemilik `is_public = true`. `insert`, `update`, dan `delete` hanya untuk pemilik.
+- Foto disimpan di bucket **privat** dengan path `{user_id}/{activity_id}/…`, lalu ditampilkan lewat *signed URL* yang berlaku 1 jam. Saat profil dijadikan privat lagi, foto langsung tidak bisa diakses orang lain.

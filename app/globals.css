@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+/* Tema: "Notion — warm paper notebook under afternoon sun" (Refero Styles) */
+@theme {
+  --color-canvas: #f6f5f4;
+  --color-ink: #000000;
+  --color-charcoal: #111111;
+  --color-graphite: #615d59;
+  --color-slate-warm: #696969;
+  --color-stone: #757575;
+  --color-notion: #0075de;
+  --color-notion-hover: #005bab;
+  --color-skytint: #e6f3fe;
+  --color-midnight: #02093a;
+  --color-marigold: #ffb110;
+  --color-coral: #f64932;
+  --color-saffron: #e89d01;
+  --color-vermillion: #e32d14;
+  --color-mocha: #b18164;
+  --color-peach: #f6d5b8;
+  --color-line: rgb(0 0 0 / 0.08);
+  --color-line-strong: rgb(0 0 0 / 0.14);
+  --color-hover: rgb(0 0 0 / 0.04);
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --shadow-nav: 0px 0.7px 1.462px 0px rgb(0 0 0 / 0.015), 0px 3px 9px 0px rgb(0 0 0 / 0.03);
+  --shadow-mock: 0px 4px 12px rgba(0, 0, 0, 0.1);
+  --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px -6px rgb(0 0 0 / 0.18);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: var(--font-serif-text), Georgia, "Times New Roman", serif;
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+body {
+  font-feature-settings: "lnum", "locl" 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  transition-timing-function: ease;
+}
+
+/* ===== Komponen dasar ===== */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: var(--radius-md);
+    padding: 6px 15px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    white-space: nowrap;
+    transition: background-color 200ms, color 200ms, border-color 200ms, opacity 200ms;
+    cursor: pointer;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--color-notion);
+    color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-notion-hover);
+  }
+  .btn-ghost-blue {
+    background: var(--color-skytint);
+    color: var(--color-notion);
+  }
+  .btn-ghost-blue:hover:not(:disabled) {
+    background: #d5eafd;
+  }
+  .btn-ghost {
+    background: transparent;
+    color: rgb(0 0 0 / 0.95);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--color-hover);
+  }
+  .btn-outline {
+    background: transparent;
+    color: rgb(0 0 0 / 0.9);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-sm);
+    padding: 5px 10px;
+  }
+  .btn-outline:hover:not(:disabled) {
+    background: var(--color-hover);
+  }
+  .btn-danger {
+    background: transparent;
+    color: var(--color-vermillion);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: #fde5e1;
+  }
+  .icon-btn {
+    display: inline-flex;
+    height: 30px;
+    width: 30px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: rgb(0 0 0 / 0.6);
+    transition: background-color 200ms, color 200ms;
+  }
+  .icon-btn:hover {
+    background: var(--color-hover);
+    color: #000;
+  }
+
+  .card {
+    background: #fff;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-lg);
+  }
+
+  .input {
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid var(--color-line-strong);
+    background: #fff;
+    padding: 7px 10px;
+    font-size: 14px;
+    line-height: 20px;
+    outline: none;
+    transition: border-color 200ms, box-shadow 200ms;
+  }
+  .input:focus {
+    border-color: var(--color-notion);
+    box-shadow: 0 0 0 3px rgb(0 117 222 / 0.15);
+  }
+  .input:disabled {
+    background: transparent;
+    border-color: transparent;
+    padding-left: 0;
+    color: #000;
+    -webkit-text-fill-color: #000;
+    opacity: 1;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 9999px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  .label {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.12px;
+    color: var(--color-stone);
+  }
+}
+
+/* Scrollbar halus ala Notion */
+.scroll-thin::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: rgb(0 0 0 / 0.12);
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+.scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-slide-in {
+  animation: slide-in 220ms ease both;
+}
+.animate-fade-in {
+  animation: fade-in 200ms ease both;
+}

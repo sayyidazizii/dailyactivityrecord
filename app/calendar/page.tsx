@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import AppShell from "@/components/AppShell";
+import AccessLogger from "@/components/AccessLogger";
 import CalendarApp from "@/components/calendar/CalendarApp";
 import { getSessionProfile } from "@/lib/auth";
 
@@ -12,6 +13,7 @@ export default async function CalendarPage() {
 
   return (
     <AppShell profile={profile}>
+      <AccessLogger event="view_calendar" />
       <CalendarApp ownerId={user.id} editable />
     </AppShell>
   );

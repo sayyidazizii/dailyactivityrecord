@@ -63,6 +63,13 @@ alter table public.activities
   add column if not exists category_id uuid references public.categories (id) on delete set null;
 create index if not exists activities_category_idx on public.activities (category_id);
 
+-- is_posted: hanya aktivitas yang di-posting yang boleh dilihat orang lain
+-- (dan hanya bila profil pemiliknya publik). Default: privat.
+alter table public.activities
+  add column if not exists is_posted boolean not null default false;
+create index if not exists activities_posted_feed_idx
+  on public.activities (start_at desc) where is_posted;
+
 -- ---------------------------------------------------------------------
 -- ACTIVITY_PHOTOS: foto opsional (0..n) per aktivitas
 -- ---------------------------------------------------------------------
@@ -75,6 +82,23 @@ create table if not exists public.activity_photos (
 );
 
 create index if not exists activity_photos_activity_idx on public.activity_photos (activity_id);
+
+-- ---------------------------------------------------------------------
+-- ACCESS_LOGS: riwayat login & akses halaman (hanya bisa dilihat pemiliknya)
+-- ---------------------------------------------------------------------
+create table if not exists public.access_logs (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  event       text not null
+              check (event in ('login','logout','view_feed','view_calendar','view_profile')),
+  detail      text check (char_length(detail) <= 200),
+  path        text check (char_length(path) <= 300),
+  ip          text check (char_length(ip) <= 64),
+  user_agent  text check (char_length(user_agent) <= 400),
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists access_logs_user_created_idx on public.access_logs (user_id, created_at desc);
 
 -- ---------------------------------------------------------------------
 -- Helper: apakah profil (berdasarkan id dalam bentuk teks) publik?
@@ -215,6 +239,63 @@ grant insert, update, delete on public.categories, public.activities, public.act
   to authenticated;
 grant execute on function public.is_profile_public(text) to anon, authenticated;
 
+-- Helper: aktivitas (id dalam bentuk teks) di-posting DAN pemiliknya publik?
+create or replace function public.is_activity_shared(aid text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.activities a
+    join public.profiles p on p.id = a.user_id
+    where a.id::text = aid and a.is_posted and p.is_public
+  );
+$$;
+grant execute on function public.is_activity_shared(text) to anon, authenticated;
+
+grant select, insert on public.access_logs to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Statistik intensitas untuk grafik di profil.
+-- Hanya mengembalikan TOTAL menit per hari per kategori (tanpa judul/detail),
+-- dan hanya untuk pemilik atau profil publik.
+-- ---------------------------------------------------------------------
+create or replace function public.profile_activity_stats(
+  p_user uuid,
+  p_days integer default 30,
+  p_tz   text    default 'Asia/Jakarta'
+)
+returns table (day date, category_id uuid, name text, emoji text, color text, minutes integer)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with bounds as (
+    select (now() at time zone p_tz)::date as today,
+           least(greatest(coalesce(p_days, 30), 1), 366) as n
+  )
+  select (a.start_at at time zone p_tz)::date               as day,
+         a.category_id,
+         c.name,
+         c.emoji,
+         c.color,
+         sum(extract(epoch from (a.end_at - a.start_at)) / 60)::integer as minutes
+  from public.activities a
+  left join public.categories c on c.id = a.category_id
+  cross join bounds b
+  where a.user_id = p_user
+    and (p_user = auth.uid() or public.is_profile_public(p_user::text))
+    and a.status <> 'skipped'
+    and (a.start_at at time zone p_tz)::date between b.today - (b.n - 1) and b.today
+  group by 1, 2, 3, 4, 5
+  order by 1;
+$$;
+grant execute on function public.profile_activity_stats(uuid, integer, text) to anon, authenticated;
+
 -- ---------------------------------------------------------------------
 -- ROW LEVEL SECURITY
 -- ---------------------------------------------------------------------
@@ -222,6 +303,15 @@ alter table public.profiles        enable row level security;
 alter table public.categories      enable row level security;
 alter table public.activities      enable row level security;
 alter table public.activity_photos enable row level security;
+alter table public.access_logs     enable row level security;
+
+drop policy if exists "access_logs: read own" on public.access_logs;
+create policy "access_logs: read own" on public.access_logs
+  for select to authenticated using (user_id = auth.uid());
+
+drop policy if exists "access_logs: insert own" on public.access_logs;
+create policy "access_logs: insert own" on public.access_logs
+  for insert to authenticated with check (user_id = auth.uid());
 
 -- Helper: kategori milik user yang sedang login (atau kosong)?
 create or replace function public.owns_category(cid uuid)
@@ -266,8 +356,12 @@ create policy "categories: delete own" on public.categories
 
 -- activities
 drop policy if exists "activities: read own or public profile" on public.activities;
-create policy "activities: read own or public profile" on public.activities
-  for select using (user_id = auth.uid() or public.is_profile_public(user_id::text));
+drop policy if exists "activities: read own or posted" on public.activities;
+create policy "activities: read own or posted" on public.activities
+  for select using (
+    user_id = auth.uid()
+    or (is_posted and public.is_profile_public(user_id::text))
+  );
 
 drop policy if exists "activities: insert own" on public.activities;
 create policy "activities: insert own" on public.activities
@@ -286,8 +380,9 @@ create policy "activities: delete own" on public.activities
 
 -- activity_photos
 drop policy if exists "photos: read own or public profile" on public.activity_photos;
-create policy "photos: read own or public profile" on public.activity_photos
-  for select using (user_id = auth.uid() or public.is_profile_public(user_id::text));
+drop policy if exists "photos: read own or posted" on public.activity_photos;
+create policy "photos: read own or posted" on public.activity_photos
+  for select using (user_id = auth.uid() or public.is_activity_shared(activity_id::text));
 
 drop policy if exists "photos: insert own" on public.activity_photos;
 create policy "photos: insert own" on public.activity_photos
@@ -313,13 +408,15 @@ on conflict (id) do update
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
+-- path: {user_id}/{activity_id}/{file} -> foldername[2] = activity_id
 drop policy if exists "activity-photos: read own or public" on storage.objects;
-create policy "activity-photos: read own or public" on storage.objects
+drop policy if exists "activity-photos: read own or posted" on storage.objects;
+create policy "activity-photos: read own or posted" on storage.objects
   for select using (
     bucket_id = 'activity-photos'
     and (
       (storage.foldername(name))[1] = auth.uid()::text
-      or public.is_profile_public((storage.foldername(name))[1])
+      or public.is_activity_shared((storage.foldername(name))[2])
     )
   );
 

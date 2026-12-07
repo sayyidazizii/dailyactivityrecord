@@ -23,7 +23,9 @@ export default function TimeGrid({ days, activities, now, editable, onSlotClick,
   const scrollRef = useRef<HTMLDivElement>(null);
   const firstKey = days[0].toDateString();
   const multi = days.length > 1;
-  const cols = `${GUTTER}px repeat(${days.length}, minmax(${multi ? "104px" : "0px"}, 1fr))`;
+  // >3 hari (minggu penuh) diberi lebar minimum & bisa digeser; <=3 hari selalu muat layar
+  const wide = days.length > 3;
+  const cols = `${GUTTER}px repeat(${days.length}, minmax(${wide ? "104px" : "0px"}, 1fr))`;
   const tz = -now.getTimezoneOffset() / 60;
 
   // Scroll otomatis ke jam sekarang (atau jam 07:00)
@@ -39,7 +41,7 @@ export default function TimeGrid({ days, activities, now, editable, onSlotClick,
 
   return (
     <div ref={scrollRef} className="scroll-thin h-full overflow-auto">
-      <div style={{ minWidth: multi ? GUTTER + 104 * days.length : undefined }}>
+      <div style={{ minWidth: wide ? GUTTER + 104 * days.length : undefined }}>
         {/* Header hari */}
         <div className="sticky top-0 z-20 grid border-b border-line bg-white" style={{ gridTemplateColumns: cols }}>
           <div className="flex items-end justify-center pb-2 text-[10px] text-stone">

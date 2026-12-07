@@ -74,6 +74,20 @@ export function fmtDuration(ms: number) {
   return `${m} mnt`;
 }
 
+/** Waktu relatif ala media sosial: "Baru saja", "5 mnt", "Kemarin pukul 08:00" */
+export function fmtRelative(d: Date, now: Date = new Date()) {
+  const diff = now.getTime() - d.getTime();
+  const min = Math.floor(diff / 60000);
+  if (diff >= 0) {
+    if (min < 1) return "Baru saja";
+    if (min < 60) return `${min} mnt`;
+    if (isSameDay(d, now)) return `${Math.floor(min / 60)} jam`;
+    if (isSameDay(d, addDays(startOfDay(now), -1))) return `Kemarin pukul ${fmtTime(d)}`;
+  }
+  const year = d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year} pukul ${fmtTime(d)}`;
+}
+
 export function overlaps(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date) {
   return aStart < bEnd && aEnd > bStart;
 }

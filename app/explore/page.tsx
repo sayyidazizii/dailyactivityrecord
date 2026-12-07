@@ -31,9 +31,9 @@ export default async function ExplorePage({
   return (
     <AppShell profile={profile}>
       <div className="scroll-thin flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1000px] px-5 py-10">
+        <div className="mx-auto max-w-[1000px] px-3 py-6 sm:px-5 sm:py-10">
           <Compass size={28} strokeWidth={1.6} />
-          <h1 className="mt-3 text-[32px] font-bold tracking-[-0.03em]">Jelajahi profil publik</h1>
+          <h1 className="mt-3 text-[26px] font-bold tracking-[-0.03em] sm:text-[32px]">Jelajahi profil publik</h1>
           <p className="mt-1 text-graphite">Lihat bagaimana orang lain mengatur hari mereka.</p>
 
           <form className="mt-6 max-w-[420px]">

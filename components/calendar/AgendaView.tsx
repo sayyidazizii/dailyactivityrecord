@@ -26,7 +26,7 @@ export default function AgendaView({
 
   return (
     <div className="scroll-thin h-full overflow-y-auto">
-      <div className="mx-auto max-w-[760px] px-3 py-4 md:px-6">
+      <div className="mx-auto max-w-[760px] px-2 pt-4 pb-24 sm:px-3 sm:pb-4 md:px-6">
         {days.map((d) => {
           const dStart = startOfDay(d);
           const dEnd = addDays(dStart, 1);
@@ -45,7 +45,7 @@ export default function AgendaView({
                 {editable && (
                   <button
                     onClick={() => onAddOnDay(d)}
-                    className="icon-btn ml-auto h-7 w-7 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus:opacity-100"
+                    className="icon-btn ml-auto h-7 w-7 transition-opacity duration-200 focus:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                     aria-label="Tambah aktivitas"
                   >
                     <Plus size={16} />

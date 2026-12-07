@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Check } from "lucide-react";
+import { Camera, Check, Globe } from "lucide-react";
 import type { Activity } from "@/lib/types";
 import { STATUSES } from "@/lib/categories";
 import { useCategories } from "./CategoriesContext";
@@ -63,6 +63,11 @@ export default function ActivityRow({
           {a.photo_count > 0 && (
             <span className="inline-flex items-center gap-0.5 text-[11px] text-stone">
               <Camera size={11} /> {a.photo_count}
+            </span>
+          )}
+          {a.is_posted && (
+            <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-notion" title="Di-posting">
+              <Globe size={11} /> Diposting
             </span>
           )}
         </div>

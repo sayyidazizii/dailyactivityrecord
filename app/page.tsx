@@ -19,17 +19,17 @@ export default async function HomePage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (user) redirect("/calendar");
+  if (user) redirect("/feed");
 
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 bg-canvas/90 shadow-nav backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-5">
+        <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between px-4 sm:h-16 sm:px-5">
           <Logo />
           <nav className="flex items-center gap-1">
             <Link href="/explore" className="btn btn-ghost hidden text-black/60 sm:inline-flex">Jelajahi</Link>
-            <Link href="/login" className="btn btn-ghost">Masuk</Link>
-            <Link href="/login" className="btn btn-primary">Mulai gratis</Link>
+            <Link href="/login" className="btn btn-ghost px-3 sm:px-[15px]">Masuk</Link>
+            <Link href="/login" className="btn btn-primary px-3 sm:px-[15px]">Mulai gratis</Link>
           </nav>
         </div>
       </header>
@@ -47,11 +47,11 @@ export default async function HomePage() {
             </span>
           ))}
         </div>
-        <h1 className="mx-auto max-w-[880px] text-[44px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[64px]">
+        <h1 className="mx-auto max-w-[880px] text-[38px] leading-[1.08] font-bold tracking-[-0.035em] sm:text-[64px]">
           Setiap jam dalam harimu,{" "}
           <span className="inline-block rounded-full bg-peach px-5 py-1 align-middle">tercatat rapi</span>
         </h1>
-        <p className="mx-auto mt-6 max-w-[620px] font-serif text-[20px] leading-relaxed text-graphite">
+        <p className="mx-auto mt-6 max-w-[620px] font-serif text-[18px] leading-relaxed text-graphite sm:text-[20px]">
           Rencanakan dan catat aktivitas harianmu (bekerja, belajar, olahraga, istirahat) di kalender 24 jam.
           Tambahkan catatan dan foto, lalu bagikan lewat profil publik kalau kamu mau.
         </p>

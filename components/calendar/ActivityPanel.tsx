@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlignLeft, Calendar, ChevronLeft, ChevronRight, CircleDot, Clock, ImagePlus, Loader2, Plus, Settings2, Tag,
-  Trash2, X,
+  AlignLeft, Calendar, ChevronLeft, ChevronRight, CircleDot, Clock, Globe, ImagePlus, Loader2, Lock, Plus,
+  Settings2, Tag, Trash2, X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { COLOR_KEYS, STATUSES, STATUS_KEYS } from "@/lib/categories";
@@ -30,6 +30,8 @@ export interface PanelState {
   activity?: Activity;
   start: Date;
   end: Date;
+  /** nilai awal "Posting" untuk aktivitas baru (mis. true dari Beranda) */
+  posted?: boolean;
 }
 
 export default function ActivityPanel({
@@ -64,6 +66,7 @@ export default function ActivityPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catsLoaded]);
   const [status, setStatus] = useState<Status>(existing?.status ?? "planned");
+  const [isPosted, setIsPosted] = useState<boolean>(existing?.is_posted ?? state.posted ?? false);
   const [date, setDate] = useState(fmtDateInput(state.start));
   const [startTime, setStartTime] = useState(fmtTime(state.start));
   const [endTime, setEndTime] = useState(fmtTime(state.end));
@@ -220,6 +223,7 @@ export default function ActivityPanel({
         description: description.trim() || null,
         category_id: categoryId,
         status,
+        is_posted: isPosted,
         start_at: startDate.toISOString(),
         end_at: endDate.toISOString(),
       };
@@ -273,10 +277,14 @@ export default function ActivityPanel({
   const cat = view(categoryId);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-50 flex items-end justify-end md:items-stretch">
       <div className="animate-fade-in absolute inset-0 bg-black/25" onClick={onClose} />
 
-      <aside className="animate-slide-in relative flex h-full w-full max-w-[560px] flex-col bg-white shadow-pop">
+      <aside className="animate-sheet-up md:animate-slide-in relative flex h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-pop md:h-full md:max-w-[560px] md:rounded-none">
+        {/* pegangan bottom sheet (HP) */}
+        <div className="flex justify-center pt-2 md:hidden" aria-hidden>
+          <span className="h-1 w-10 rounded-full bg-black/15" />
+        </div>
         {/* Bar atas */}
         <div className="flex h-12 shrink-0 items-center gap-1 border-b border-line px-3">
           <button className="icon-btn" onClick={onClose} aria-label="Tutup">
@@ -293,7 +301,7 @@ export default function ActivityPanel({
         <div className="scroll-thin flex-1 overflow-y-auto">
           {/* Cover warna kategori */}
           <div className="h-16" style={{ background: cat.bg }} />
-          <div className="px-6 pb-8 md:px-10">
+          <div className="px-4 pb-8 sm:px-6 md:px-10">
             <div
               className="-mt-7 flex h-14 w-14 items-center justify-center rounded-xl border border-line bg-white text-3xl"
               aria-hidden
@@ -423,6 +431,39 @@ export default function ActivityPanel({
                   })}
                 </div>
               </PropRow>
+
+              {editable && (
+                <PropRow icon={isPosted ? <Globe size={15} /> : <Lock size={15} />} label="Visibilitas">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { v: false, label: "Hanya saya", icon: <Lock size={12} />, bg: "#efeeec", fg: "#4f4b47" },
+                      { v: true, label: "Posting", icon: <Globe size={12} />, bg: "#e6f3fe", fg: "#0075de" },
+                    ].map((o) => {
+                      const active = isPosted === o.v;
+                      return (
+                        <button
+                          key={o.label}
+                          type="button"
+                          onClick={() => setIsPosted(o.v)}
+                          className="pill transition-all duration-200"
+                          style={{
+                            background: active ? o.bg : "transparent",
+                            color: active ? o.fg : "rgb(0 0 0 / 0.55)",
+                            boxShadow: active ? "none" : "inset 0 0 0 1px rgb(0 0 0 / 0.1)",
+                          }}
+                        >
+                          {o.icon} {o.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1 text-xs text-stone">
+                    {isPosted
+                      ? "Tampil di Beranda & profilmu. Orang lain bisa melihatnya jika profilmu publik."
+                      : "Hanya tersimpan di kalendermu. Tidak terlihat oleh siapa pun selain kamu."}
+                  </p>
+                </PropRow>
+              )}
 
               <PropRow icon={<Calendar size={15} />} label="Tanggal">
                 {editable ? (
@@ -557,7 +598,7 @@ export default function ActivityPanel({
         </div>
 
         {editable && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
             <button className="btn btn-ghost" onClick={onClose}>Batal</button>
             <button className="btn btn-primary" onClick={save} disabled={saving}>
               {saving && <Loader2 size={15} className="animate-spin" />}
@@ -615,7 +656,7 @@ export default function ActivityPanel({
 function PropRow({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-9 items-start gap-2 py-1">
-      <div className="flex w-[110px] shrink-0 items-center gap-2 pt-1 text-sm text-stone">
+      <div className="flex w-[92px] shrink-0 items-center gap-2 pt-1 text-sm text-stone sm:w-[110px]">
         {icon}
         {label}
       </div>

@@ -49,7 +49,7 @@ export default function DayPanel({
   const doneCount = items.filter((a) => a.status === "done").length;
 
   return (
-    <div className="scroll-thin flex h-full flex-col overflow-y-auto">
+    <div className="scroll-thin flex h-full flex-col overflow-y-auto pb-20 sm:pb-0">
       {isToday && (live.length > 0 || next) && (
         <div className="m-3 mb-1 rounded-xl bg-midnight p-4 text-white">
           {live.length > 0 ? (

@@ -29,6 +29,8 @@ export interface Activity {
   title: string;
   description: string | null;
   category_id: string | null;
+  /** true = tampil di beranda & profil (bila profil publik) */
+  is_posted: boolean;
   status: Status;
   start_at: string;
   end_at: string;

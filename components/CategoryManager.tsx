@@ -104,7 +104,7 @@ export default function CategoryManager({ userId }: { userId: string }) {
   }
 
   return (
-    <section id="kategori" className="card mt-6 scroll-mt-6 p-6">
+    <section id="kategori" className="card mt-6 scroll-mt-6 p-4 sm:p-6">
       <div className="flex items-start gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#fff3d6] text-[#7a4e00]">
           <Tags size={20} />

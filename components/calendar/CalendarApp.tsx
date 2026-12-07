@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, List, Loader2, Plus, Rows3 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { Activity } from "@/lib/types";
 import {
-  MONTHS, MONTHS_SHORT, addDays, addMonths, fmtDayLong, isSameDay, startOfDay, startOfMonth, startOfWeek,
+  DAYS_SHORT, MONTHS, MONTHS_SHORT, addDays, addMonths, fmtDayLong, isSameDay, startOfDay, startOfMonth,
+  startOfWeek,
 } from "@/lib/date";
+import { useIsMobile } from "@/lib/useMediaQuery";
 import TimeGrid from "./TimeGrid";
 import DayPanel from "./DayPanel";
 import MonthView from "./MonthView";
@@ -15,20 +17,23 @@ import ActivityPanel, { type PanelState } from "./ActivityPanel";
 import { CategoriesProvider } from "./CategoriesContext";
 
 type View = "day" | "week" | "month" | "agenda";
-const VIEWS: { key: View; label: string }[] = [
-  { key: "day", label: "Hari" },
-  { key: "week", label: "Minggu" },
-  { key: "month", label: "Bulan" },
-  { key: "agenda", label: "Agenda" },
+const VIEWS: { key: View; label: string; mobileLabel: string }[] = [
+  { key: "day", label: "Hari", mobileLabel: "Hari" },
+  { key: "week", label: "Minggu", mobileLabel: "3 Hari" },
+  { key: "month", label: "Bulan", mobileLabel: "Bulan" },
+  { key: "agenda", label: "Agenda", mobileLabel: "Agenda" },
 ];
 const VIEW_KEY = "dar:view";
+const MOBILE_WEEK_DAYS = 3;
 
 export default function CalendarApp({ ownerId, editable }: { ownerId: string; editable: boolean }) {
   const supabase = useMemo(() => createClient(), []);
+  const isMobile = useIsMobile();
   // Tanggal dihitung di browser (zona waktu pengguna), bukan di server
   const [date, setDate] = useState<Date | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const [view, setView] = useState<View>("day");
+  const [dayTab, setDayTab] = useState<"timeline" | "list">("timeline");
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +60,11 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
     switch (view) {
       case "day":
         return { start: date, end: addDays(date, 1) };
-      case "week":
+      case "week": {
+        if (isMobile) return { start: date, end: addDays(date, MOBILE_WEEK_DAYS) };
+        const s = startOfWeek(date);
+        return { start: s, end: addDays(s, 7) };
+      }
       case "agenda": {
         const s = startOfWeek(date);
         return { start: s, end: addDays(s, 7) };
@@ -65,7 +74,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
         return { start: s, end: addDays(s, 42) };
       }
     }
-  }, [date, view]);
+  }, [date, view, isMobile]);
 
   const load = useCallback(async () => {
     if (!range) return;
@@ -106,6 +115,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
   const navigate = (dir: -1 | 1) => {
     if (view === "day") setDate(addDays(date, dir));
     else if (view === "month") setDate(addMonths(date, dir));
+    else if (view === "week" && isMobile) setDate(addDays(date, MOBILE_WEEK_DAYS * dir));
     else setDate(addDays(date, 7 * dir));
   };
 
@@ -140,145 +150,208 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
   };
 
   const title = (() => {
-    if (view === "day") return fmtDayLong(date);
-    if (view === "month") return `${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+    if (view === "day") {
+      return isMobile
+        ? `${DAYS_SHORT[date.getDay()]}, ${date.getDate()} ${MONTHS_SHORT[date.getMonth()]}`
+        : fmtDayLong(date);
+    }
+    if (view === "month") {
+      return isMobile ? `${MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}` : `${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+    }
     const s = range.start;
     const e = addDays(range.end, -1);
-    if (s.getMonth() === e.getMonth()) return `${s.getDate()}–${e.getDate()} ${MONTHS[s.getMonth()]} ${s.getFullYear()}`;
-    return `${s.getDate()} ${MONTHS_SHORT[s.getMonth()]} – ${e.getDate()} ${MONTHS_SHORT[e.getMonth()]} ${e.getFullYear()}`;
+    const M = isMobile ? MONTHS_SHORT : MONTHS;
+    if (s.getMonth() === e.getMonth()) return `${s.getDate()}–${e.getDate()} ${M[s.getMonth()]}${isMobile ? "" : ` ${s.getFullYear()}`}`;
+    return `${s.getDate()} ${MONTHS_SHORT[s.getMonth()]} – ${e.getDate()} ${MONTHS_SHORT[e.getMonth()]}${isMobile ? "" : ` ${e.getFullYear()}`}`;
   })();
 
-  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(range.start, i));
+  const gridDays = Array.from({ length: Math.round((range.end.getTime() - range.start.getTime()) / 86_400_000) }, (_, i) =>
+    addDays(range.start, i),
+  ).slice(0, view === "week" ? (isMobile ? MOBILE_WEEK_DAYS : 7) : 1);
 
   return (
     <CategoriesProvider ownerId={ownerId}>
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2.5 md:px-5">
-        <div className="flex items-center gap-1">
-          <button className="btn btn-outline" onClick={() => setDate(startOfDay(new Date()))}>
-            Hari ini
-          </button>
-          <button className="icon-btn" onClick={() => navigate(-1)} aria-label="Sebelumnya">
-            <ChevronLeft size={18} />
-          </button>
-          <button className="icon-btn" onClick={() => navigate(1)} aria-label="Berikutnya">
-            <ChevronRight size={18} />
-          </button>
-        </div>
-        <h1 className="text-[18px] font-bold tracking-[-0.242px] md:text-[22px]">{title}</h1>
-        {loading && <Loader2 size={15} className="animate-spin text-stone" />}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* Toolbar */}
+        <div className="flex items-center gap-1.5 border-b border-line px-2 py-2 sm:flex-wrap sm:gap-x-3 sm:gap-y-2 sm:px-3 sm:py-2.5 md:px-5">
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+            <button className="btn btn-outline px-2 sm:px-2.5" onClick={() => setDate(startOfDay(new Date()))}>
+              Hari ini
+            </button>
+            <button className="icon-btn" onClick={() => navigate(-1)} aria-label="Sebelumnya">
+              <ChevronLeft size={18} />
+            </button>
+            <button className="icon-btn" onClick={() => navigate(1)} aria-label="Berikutnya">
+              <ChevronRight size={18} />
+            </button>
+          </div>
+          <h1 className="min-w-0 flex-1 truncate text-[16px] font-bold tracking-[-0.242px] sm:flex-none sm:text-[18px] md:text-[22px]">
+            {title}
+          </h1>
+          {loading && <Loader2 size={15} className="hidden shrink-0 animate-spin text-stone sm:block" />}
 
-        <div className="ml-auto flex items-center gap-2">
-          <div className="flex rounded-lg bg-canvas p-0.5">
-            {VIEWS.map((v) => (
+          <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
+            {/* Pilihan tampilan: dropdown di HP, segmented di layar besar */}
+            <label className="relative sm:hidden">
+              <span className="sr-only">Tampilan</span>
+              <select
+                value={view}
+                onChange={(e) => changeView(e.target.value as View)}
+                className="h-8 appearance-none rounded-md bg-canvas pr-7 pl-2.5 text-[13px] font-medium outline-none"
+              >
+                {VIEWS.map((v) => (
+                  <option key={v.key} value={v.key}>{v.mobileLabel}</option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-stone" />
+            </label>
+            <div className="hidden rounded-lg bg-canvas p-0.5 sm:flex">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.key}
+                  onClick={() => changeView(v.key)}
+                  className={`rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors duration-200 ${
+                    view === v.key ? "bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-black/55 hover:text-ink"
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            {editable && (
+              <button className="btn btn-primary hidden sm:inline-flex" onClick={() => openCreate()}>
+                <Plus size={16} /> Aktivitas
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Tab Timeline / Daftar untuk tampilan Hari di layar < lg */}
+        {view === "day" && (
+          <div className="flex border-b border-line px-2 lg:hidden">
+            {[
+              { key: "timeline" as const, label: "Timeline 24 jam", icon: Rows3 },
+              { key: "list" as const, label: "Daftar & ringkasan", icon: List },
+            ].map((t) => (
               <button
-                key={v.key}
-                onClick={() => changeView(v.key)}
-                className={`rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors duration-200 ${
-                  view === v.key ? "bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-black/55 hover:text-ink"
+                key={t.key}
+                onClick={() => setDayTab(t.key)}
+                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2 text-[13px] font-medium transition-colors duration-200 ${
+                  dayTab === t.key ? "border-notion text-notion" : "border-transparent text-black/55"
                 }`}
               >
-                {v.label}
+                <t.icon size={15} /> {t.label}
               </button>
             ))}
           </div>
-          {editable && (
-            <button className="btn btn-primary" onClick={() => openCreate()}>
-              <Plus size={16} /> <span className="hidden sm:inline">Aktivitas</span>
-            </button>
+        )}
+
+        {error && (
+          <div className="border-b border-line bg-[#fde5e1] px-5 py-2 text-sm text-vermillion">
+            {error}
+          </div>
+        )}
+
+        {/* Isi */}
+        <div className="flex min-h-0 flex-1">
+          {view === "day" && (
+            <>
+              <div className={`min-w-0 flex-1 ${dayTab === "list" ? "hidden lg:block" : ""}`}>
+                <TimeGrid
+                  days={gridDays}
+                  activities={activities}
+                  now={now}
+                  editable={editable}
+                  onSlotClick={openCreate}
+                  onActivityClick={openActivity}
+                />
+              </div>
+              <div
+                className={`${dayTab === "list" ? "min-w-0 flex-1" : "hidden"} bg-[#fbfaf9] lg:block lg:w-[340px] lg:flex-none lg:border-l lg:border-line`}
+              >
+                <DayPanel
+                  day={date}
+                  activities={activities}
+                  now={now}
+                  editable={editable}
+                  onActivityClick={openActivity}
+                  onToggleDone={toggleDone}
+                  onAdd={() => openCreate()}
+                />
+              </div>
+            </>
           )}
-        </div>
-      </div>
-
-      {error && (
-        <div className="border-b border-line bg-[#fde5e1] px-5 py-2 text-sm text-vermillion">
-          {error}
-        </div>
-      )}
-
-      {/* Isi */}
-      <div className="flex min-h-0 flex-1">
-        {view === "day" && (
-          <>
+          {view === "week" && (
             <div className="min-w-0 flex-1">
               <TimeGrid
-                days={[date]}
+                days={gridDays}
                 activities={activities}
                 now={now}
                 editable={editable}
                 onSlotClick={openCreate}
                 onActivityClick={openActivity}
+                onDayClick={goToDay}
               />
             </div>
-            <div className="hidden w-[340px] shrink-0 border-l border-line bg-[#fbfaf9] lg:block">
-              <DayPanel
-                day={date}
+          )}
+          {view === "month" && (
+            <div className="min-w-0 flex-1">
+              <MonthView
+                gridStart={range.start}
+                month={date.getMonth()}
+                selected={date}
+                compact={isMobile}
+                activities={activities}
+                now={now}
+                editable={editable}
+                onDayClick={goToDay}
+                onSelect={(d) => setDate(startOfDay(d))}
+                onActivityClick={openActivity}
+                onToggleDone={toggleDone}
+              />
+            </div>
+          )}
+          {view === "agenda" && (
+            <div className="min-w-0 flex-1">
+              <AgendaView
+                start={range.start}
                 activities={activities}
                 now={now}
                 editable={editable}
                 onActivityClick={openActivity}
                 onToggleDone={toggleDone}
-                onAdd={() => openCreate()}
+                onAddOnDay={(d) => {
+                  const s = new Date(d);
+                  s.setHours(9, 0, 0, 0);
+                  openCreate(s);
+                }}
               />
             </div>
-          </>
+          )}
+        </div>
+
+        {/* Tombol tambah mengambang (HP) */}
+        {editable && (
+          <button
+            onClick={() => openCreate()}
+            className="absolute right-4 bottom-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-notion text-white shadow-[0_6px_20px_rgba(0,117,222,0.35)] transition-transform duration-200 active:scale-95 sm:hidden"
+            aria-label="Tambah aktivitas"
+          >
+            <Plus size={26} />
+          </button>
         )}
-        {view === "week" && (
-          <div className="min-w-0 flex-1">
-            <TimeGrid
-              days={weekDays}
-              activities={activities}
-              now={now}
-              editable={editable}
-              onSlotClick={openCreate}
-              onActivityClick={openActivity}
-              onDayClick={goToDay}
-            />
-          </div>
-        )}
-        {view === "month" && (
-          <div className="min-w-0 flex-1">
-            <MonthView
-              gridStart={range.start}
-              month={date.getMonth()}
-              activities={activities}
-              now={now}
-              onDayClick={goToDay}
-              onActivityClick={openActivity}
-            />
-          </div>
-        )}
-        {view === "agenda" && (
-          <div className="min-w-0 flex-1">
-            <AgendaView
-              start={range.start}
-              activities={activities}
-              now={now}
-              editable={editable}
-              onActivityClick={openActivity}
-              onToggleDone={toggleDone}
-              onAddOnDay={(d) => {
-                const s = new Date(d);
-                s.setHours(9, 0, 0, 0);
-                openCreate(s);
-              }}
-            />
-          </div>
+
+        {panel && (
+          <ActivityPanel
+            key={panel.activity?.id ?? panel.start.toISOString()}
+            state={panel}
+            ownerId={ownerId}
+            editable={editable}
+            onClose={() => setPanel(null)}
+            onChanged={load}
+          />
         )}
       </div>
-
-      {panel && (
-        <ActivityPanel
-          key={panel.activity?.id ?? panel.start.toISOString()}
-          state={panel}
-          ownerId={ownerId}
-          editable={editable}
-          onClose={() => setPanel(null)}
-          onChanged={load}
-        />
-      )}
-    </div>
     </CategoriesProvider>
   );
 }

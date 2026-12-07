@@ -20,7 +20,7 @@ export interface FeedItem {
 
 export const FEED_SELECT =
   "id, user_id, title, description, status, start_at, end_at," +
-  " profile:profiles(username, full_name, is_public)," +
+  " profile:profiles!activities_user_id_fkey(username, full_name, is_public)," +
   " category:categories(name, emoji, color)," +
   " photos:activity_photos(id, path, created_at)," +
   " likes:post_likes(count), comments:post_comments(count)";

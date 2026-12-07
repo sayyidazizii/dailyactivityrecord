@@ -15,7 +15,7 @@ async function findPost(id: string) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("activities")
-    .select("id, title, description, profile:profiles(username, full_name)")
+    .select("id, title, description, profile:profiles!activities_user_id_fkey(username, full_name)")
     .eq("id", id)
     .eq("is_posted", true)
     .maybeSingle();

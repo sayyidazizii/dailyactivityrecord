@@ -264,6 +264,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
                   editable={editable}
                   onSlotClick={openCreate}
                   onActivityClick={openActivity}
+                  onToggleDone={toggleDone}
                 />
               </div>
               <div
@@ -291,6 +292,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
                 onSlotClick={openCreate}
                 onActivityClick={openActivity}
                 onDayClick={goToDay}
+                onToggleDone={toggleDone}
               />
             </div>
           )}

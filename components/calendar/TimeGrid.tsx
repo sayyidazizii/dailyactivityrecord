@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Camera } from "lucide-react";
 import type { Activity } from "@/lib/types";
 import { useCategories } from "./CategoriesContext";
+import DoneCheckbox from "./DoneCheckbox";
 import { DAYS_SHORT, addDays, fmtTime, isSameDay, pad, startOfDay } from "@/lib/date";
 
 export const HOUR_H = 56;
@@ -17,9 +18,12 @@ interface Props {
   onSlotClick: (start: Date) => void;
   onActivityClick: (a: Activity) => void;
   onDayClick?: (d: Date) => void;
+  onToggleDone?: (a: Activity) => void;
 }
 
-export default function TimeGrid({ days, activities, now, editable, onSlotClick, onActivityClick, onDayClick }: Props) {
+export default function TimeGrid({
+  days, activities, now, editable, onSlotClick, onActivityClick, onDayClick, onToggleDone,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const firstKey = days[0].toDateString();
   const multi = days.length > 1;
@@ -94,6 +98,7 @@ export default function TimeGrid({ days, activities, now, editable, onSlotClick,
               editable={editable}
               onSlotClick={onSlotClick}
               onActivityClick={onActivityClick}
+              onToggleDone={onToggleDone}
             />
           ))}
         </div>
@@ -152,6 +157,7 @@ function DayColumn({
   editable,
   onSlotClick,
   onActivityClick,
+  onToggleDone,
 }: {
   day: Date;
   activities: Activity[];
@@ -159,6 +165,7 @@ function DayColumn({
   editable: boolean;
   onSlotClick: (start: Date) => void;
   onActivityClick: (a: Activity) => void;
+  onToggleDone?: (a: Activity) => void;
 }) {
   const { view } = useCategories();
   const dayStart = startOfDay(day).getTime();
@@ -208,11 +215,16 @@ function DayColumn({
         const compact = height < 40;
 
         return (
-          <button
+          <div
             key={seg.a.id}
+            role="button"
+            tabIndex={0}
             onClick={() => onActivityClick(seg.a)}
-            title={`${seg.a.title}\n${fmtTime(start)} – ${fmtTime(end)}`}
-            className="absolute overflow-hidden rounded-md px-1.5 py-1 text-left transition-[filter,box-shadow] duration-200 hover:brightness-[0.97] hover:shadow-mock"
+            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onActivityClick(seg.a))}
+            title={[seg.a.title, `${fmtTime(start)} – ${fmtTime(end)}`, done ? "✓ Sudah dilakukan" : ""]
+              .filter(Boolean)
+              .join("\n")}
+            className="absolute cursor-pointer overflow-hidden rounded-md px-1.5 py-1 text-left transition-[filter,box-shadow] duration-200 outline-none hover:brightness-[0.97] hover:shadow-mock focus-visible:ring-2 focus-visible:ring-notion"
             style={{
               top: top + 1,
               height,
@@ -226,10 +238,21 @@ function DayColumn({
               zIndex: live ? 3 : 2,
             }}
           >
-            <p className={`truncate text-xs leading-4 font-semibold ${done || skipped ? "line-through" : ""}`}>
-              {compact ? `${fmtTime(start)} ` : ""}
-              {seg.a.title}
-            </p>
+            <div className="flex items-start gap-1">
+              {editable && onToggleDone && (
+                <DoneCheckbox
+                  done={done}
+                  onToggle={() => onToggleDone(seg.a)}
+                  size={14}
+                  color={cat.color}
+                  className="mt-[1px]"
+                />
+              )}
+              <p className={`min-w-0 truncate text-xs leading-4 font-semibold ${done || skipped ? "line-through" : ""}`}>
+                {compact ? `${fmtTime(start)} ` : ""}
+                {seg.a.title}
+              </p>
+            </div>
             {!compact && (
               <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] leading-4 opacity-80 tabular-nums">
                 {fmtTime(start)} – {fmtTime(end)}
@@ -243,7 +266,7 @@ function DayColumn({
             {!compact && height > 64 && live && (
               <span className="mt-1 inline-block rounded-full bg-white/70 px-1.5 text-[10px] font-semibold">● Sekarang</span>
             )}
-          </button>
+          </div>
         );
       })}
 

@@ -191,6 +191,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
                   <ActivityChart userId={profile.id} isOwner={isOwner} />
                   <Feed
                     userId={profile.id}
+                    viewerId={user?.id ?? null}
                     emptyText={isOwner ? "Kamu belum memposting aktivitas. Pilih \"Posting\" saat mencatat aktivitas agar muncul di sini." : `${firstName} belum memposting aktivitas.`}
                   />
                   </div>

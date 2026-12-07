@@ -11,6 +11,7 @@ import { COLOR_KEYS, STATUSES, STATUS_KEYS } from "@/lib/categories";
 import { PHOTO_BUCKET, type Activity, type ActivityPhoto, type Status } from "@/lib/types";
 import { addDays, fmtDateInput, fmtDayLong, fmtDuration, fmtTime } from "@/lib/date";
 import { useCategories } from "./CategoriesContext";
+import DoneCheckbox from "./DoneCheckbox";
 
 const MAX_PHOTOS = 10;
 const MAX_SIZE = 5 * 1024 * 1024;
@@ -182,6 +183,23 @@ export default function ActivityPanel({
     onChanged();
   }
 
+  // Centang "sudah dilakukan": aktivitas yang sudah ada langsung disimpan
+  const [toggling, setToggling] = useState(false);
+  async function toggleDone() {
+    const next: Status = status === "done" ? "planned" : "done";
+    setStatus(next);
+    if (!existing) return;
+    setToggling(true);
+    const { error } = await supabase.from("activities").update({ status: next }).eq("id", existing.id);
+    setToggling(false);
+    if (error) {
+      setStatus(status);
+      setError(error.message);
+      return;
+    }
+    onChanged();
+  }
+
   async function createCategory() {
     const name = (newCatName ?? "").trim();
     if (!name) return;
@@ -309,8 +327,12 @@ export default function ActivityPanel({
               {cat.emoji}
             </div>
 
-            {/* Judul ala halaman Notion */}
+            {/* Judul ala halaman Notion + centang "sudah dilakukan" */}
             {editable ? (
+              <div className="mt-3 flex items-start gap-3">
+                <div className="pt-[9px]">
+                  <DoneCheckbox done={status === "done"} onToggle={toggleDone} size={24} color={cat.color} />
+                </div>
               <textarea
                 ref={titleRef}
                 value={title}
@@ -318,10 +340,25 @@ export default function ActivityPanel({
                 maxLength={200}
                 onChange={(e) => setTitle(e.target.value.replace(/\n/g, ""))}
                 placeholder="Tanpa judul"
-                className="mt-3 w-full resize-none bg-transparent text-[30px] leading-tight font-bold tracking-[-0.03em] outline-none placeholder:text-black/20 [field-sizing:content]"
+                className={`min-w-0 flex-1 resize-none bg-transparent text-[26px] leading-tight font-bold tracking-[-0.03em] outline-none placeholder:text-black/20 [field-sizing:content] sm:text-[30px] ${
+                  status === "done" ? "text-black/45 line-through decoration-2" : ""
+                }`}
               />
+              </div>
             ) : (
-              <h2 className="mt-3 text-[30px] leading-tight font-bold tracking-[-0.03em]">{title}</h2>
+              <h2 className={`mt-3 text-[26px] leading-tight font-bold tracking-[-0.03em] sm:text-[30px] ${status === "done" ? "text-black/45 line-through decoration-2" : ""}`}>
+                {status === "done" && <span className="mr-2 align-middle text-[18px] font-semibold text-[#17603f] no-underline">✓</span>}
+                {title}
+              </h2>
+            )}
+            {editable && (
+              <p className="mt-1 ml-9 text-[13px] text-stone">
+                {toggling
+                  ? "Menyimpan…"
+                  : status === "done"
+                    ? "✓ Sudah dilakukan" + (existing ? " · tersimpan" : "")
+                    : "Centang jika aktivitas ini sudah dilakukan"}
+              </p>
             )}
 
             {/* Properti */}

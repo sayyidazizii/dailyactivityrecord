@@ -1,6 +1,7 @@
 "use client";
 
-import { Camera, Check, Globe } from "lucide-react";
+import { Camera, Globe } from "lucide-react";
+import DoneCheckbox from "./DoneCheckbox";
 import type { Activity } from "@/lib/types";
 import { STATUSES } from "@/lib/categories";
 import { useCategories } from "./CategoriesContext";
@@ -33,15 +34,7 @@ export default function ActivityRow({
       }`}
     >
       {editable && onToggleDone ? (
-        <button
-          onClick={onToggleDone}
-          aria-label={done ? "Tandai belum selesai" : "Tandai selesai"}
-          className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded border transition-colors duration-200 ${
-            done ? "border-notion bg-notion text-white" : "border-black/30 bg-white hover:border-notion"
-          }`}
-        >
-          {done && <Check size={12} strokeWidth={3} />}
-        </button>
+        <DoneCheckbox done={done} onToggle={onToggleDone} size={18} color={cat.color} className="mt-0.5" />
       ) : (
         <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: cat.color }} />
       )}

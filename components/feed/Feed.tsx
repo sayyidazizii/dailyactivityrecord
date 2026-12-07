@@ -86,6 +86,16 @@ export default function Feed({
     busy.current = false;
   }, [supabase, userId, now, done]);
 
+  async function toggleDone(it: FeedItem) {
+    const next = it.status === "done" ? "planned" : "done";
+    setItems((list) => list.map((x) => (x.id === it.id ? { ...x, status: next } : x)));
+    const { error } = await supabase.from("activities").update({ status: next }).eq("id", it.id);
+    if (error) {
+      setError(error.message);
+      setItems((list) => list.map((x) => (x.id === it.id ? { ...x, status: it.status } : x)));
+    }
+  }
+
   async function unpost(id: string) {
     if (!confirm("Batalkan posting? Aktivitas tetap ada di kalendermu, tapi tidak terlihat orang lain.")) return;
     const { error } = await supabase.from("activities").update({ is_posted: false }).eq("id", id);
@@ -118,6 +128,7 @@ export default function Feed({
           item={it}
           now={now}
           onUnpost={viewerId && viewerId === it.user_id ? () => unpost(it.id) : undefined}
+          onToggleDone={viewerId && viewerId === it.user_id ? () => toggleDone(it) : undefined}
         />
       ))}
 

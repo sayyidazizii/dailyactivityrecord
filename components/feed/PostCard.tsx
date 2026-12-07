@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Clock, EyeOff, Globe, Lock } from "lucide-react";
 import Avatar from "../Avatar";
 import PhotoGrid from "./PhotoGrid";
+import DoneCheckbox from "../calendar/DoneCheckbox";
 import { feedCategory, type FeedItem } from "./types";
 import { STATUSES } from "@/lib/categories";
 import { fmtDuration, fmtRelative, fmtTime } from "@/lib/date";
@@ -13,11 +14,13 @@ export default function PostCard({
   item,
   now,
   onUnpost,
+  onToggleDone,
 }: {
   item: FeedItem;
   now: Date;
   /** hanya untuk pemilik postingan */
   onUnpost?: () => void;
+  onToggleDone?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const p = item.profile;
@@ -71,9 +74,21 @@ export default function PostCard({
 
       {/* Isi */}
       <div className="px-4 pt-3 pb-3">
-        <h3 className={`text-[17px] leading-snug font-semibold ${item.status === "skipped" ? "text-black/45 line-through" : ""}`}>
-          {item.title}
-        </h3>
+        <div className="flex items-start gap-2.5">
+          {onToggleDone && (
+            <div className="pt-[3px]">
+              <DoneCheckbox done={item.status === "done"} onToggle={onToggleDone} size={20} color={cat.color} />
+            </div>
+          )}
+          <h3
+            className={`min-w-0 text-[17px] leading-snug font-semibold ${
+              item.status === "skipped" || (onToggleDone && item.status === "done") ? "text-black/45 line-through" : ""
+            }`}
+          >
+            {!onToggleDone && item.status === "done" && <span className="mr-1.5 text-[#17603f]">✓</span>}
+            {item.title}
+          </h3>
+        </div>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-graphite">
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Clock size={13} /> {fmtTime(start)} – {fmtTime(end)}

@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Clock, EyeOff, Globe, Lock } from "lucide-react";
+import {
+  CheckCircle2, Circle, Clock, EyeOff, Globe, Link2, Lock, MessageCircle, MoreHorizontal, PenLine, Share2, ThumbsUp,
+  Trash2, UserRound,
+} from "lucide-react";
+import Menu, { type MenuItem } from "../ui/Menu";
+import Comments from "./Comments";
 import Avatar from "../Avatar";
 import PhotoGrid from "./PhotoGrid";
 import DoneCheckbox from "../calendar/DoneCheckbox";
@@ -13,16 +18,56 @@ import { fmtDuration, fmtRelative, fmtTime } from "@/lib/date";
 export default function PostCard({
   item,
   now,
+  viewerId,
   onUnpost,
   onToggleDone,
+  onEdit,
+  onDelete,
+  onLike,
+  onCommentCount,
+  onShare,
+  defaultCommentsOpen,
 }: {
   item: FeedItem;
   now: Date;
+  viewerId?: string | null;
   /** hanya untuk pemilik postingan */
   onUnpost?: () => void;
   onToggleDone?: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  onLike: () => void;
+  onCommentCount: (delta: number) => void;
+  onShare: (mode: "share" | "copy") => void;
+  defaultCommentsOpen?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [comments, setComments] = useState<"closed" | "open" | "focus">(defaultCommentsOpen ? "open" : "closed");
+  const isOwner = !!viewerId && viewerId === item.user_id;
+
+  const menuItems: MenuItem[] = isOwner
+    ? [
+        { label: "Edit aktivitas", icon: <PenLine size={15} />, onSelect: onEdit },
+        {
+          label: item.status === "done" ? "Tandai belum dilakukan" : "Tandai sudah dilakukan",
+          icon: item.status === "done" ? <Circle size={15} /> : <CheckCircle2 size={15} />,
+          onSelect: onToggleDone,
+        },
+        { label: "Batalkan posting", icon: <EyeOff size={15} />, onSelect: onUnpost },
+        "divider",
+        { label: "Bagikan…", icon: <Share2 size={15} />, onSelect: () => onShare("share") },
+        { label: "Salin link", icon: <Link2 size={15} />, onSelect: () => onShare("copy") },
+        "divider",
+        { label: "Hapus aktivitas", icon: <Trash2 size={15} />, danger: true, onSelect: onDelete },
+      ]
+    : [
+        { label: "Bagikan…", icon: <Share2 size={15} />, onSelect: () => onShare("share") },
+        { label: "Salin link", icon: <Link2 size={15} />, onSelect: () => onShare("copy") },
+        ...(item.profile
+          ? [{ label: `Lihat profil ${item.profile.username}`, icon: <UserRound size={15} />, onSelect: () => (window.location.href = `/u/${item.profile!.username}`) }]
+          : []),
+      ];
   const p = item.profile;
   const name = p?.full_name || p?.username || "Pengguna";
   const start = new Date(item.start_at);
@@ -64,11 +109,18 @@ export default function PostCard({
               {st.label}
             </span>
           )}
-          {onUnpost && (
-            <button onClick={onUnpost} className="icon-btn h-7 w-7" title="Batalkan posting" aria-label="Batalkan posting">
-              <EyeOff size={15} />
-            </button>
-          )}
+          <button
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenu({ x: r.right - 236, y: r.bottom + 4 });
+            }}
+            className="icon-btn h-8 w-8"
+            title="Lainnya"
+            aria-label="Menu postingan"
+            aria-haspopup="menu"
+          >
+            <MoreHorizontal size={18} />
+          </button>
         </div>
       </header>
 
@@ -115,6 +167,65 @@ export default function PostCard({
           <PhotoGrid urls={urls} />
         </div>
       )}
+
+      {/* Jumlah suka & komentar */}
+      {(item.like_count > 0 || item.comment_count > 0) && (
+        <div className="flex items-center justify-between px-4 pt-2.5 text-[13px] text-stone">
+          <span className="inline-flex items-center gap-1.5">
+            {item.like_count > 0 && (
+              <>
+                <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-notion text-white">
+                  <ThumbsUp size={10} fill="currentColor" />
+                </span>
+                {item.liked
+                  ? item.like_count === 1
+                    ? "Kamu"
+                    : `Kamu dan ${item.like_count - 1} lainnya`
+                  : item.like_count}
+              </>
+            )}
+          </span>
+          {item.comment_count > 0 && (
+            <button onClick={() => setComments((c) => (c === "closed" ? "open" : "closed"))} className="hover:underline">
+              {item.comment_count} komentar
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Tombol aksi */}
+      <div className="mx-3 mt-1.5 grid grid-cols-3 border-t border-line py-1">
+        <button
+          onClick={onLike}
+          aria-pressed={item.liked}
+          className={`btn btn-ghost px-1 text-[14px] ${item.liked ? "text-notion" : "text-graphite"}`}
+        >
+          <ThumbsUp size={18} fill={item.liked ? "currentColor" : "none"} className={item.liked ? "animate-pop" : ""} />
+          Suka
+        </button>
+        <button
+          onClick={() => setComments((c) => (c === "closed" ? "focus" : "closed"))}
+          aria-expanded={comments !== "closed"}
+          className="btn btn-ghost px-1 text-[14px] text-graphite"
+        >
+          <MessageCircle size={18} /> Komentar
+        </button>
+        <button onClick={() => onShare("share")} className="btn btn-ghost px-1 text-[14px] text-graphite">
+          <Share2 size={18} /> Bagikan
+        </button>
+      </div>
+
+      {comments !== "closed" && (
+        <Comments
+          activityId={item.id}
+          ownerId={item.user_id}
+          viewerId={viewerId}
+          autoFocus={comments === "focus"}
+          onCountChange={onCommentCount}
+        />
+      )}
+
+      {menu && <Menu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
     </article>
   );
 }

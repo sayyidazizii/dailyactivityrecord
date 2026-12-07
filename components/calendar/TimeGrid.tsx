@@ -1,14 +1,26 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import type { Activity } from "@/lib/types";
 import { useCategories } from "./CategoriesContext";
 import DoneCheckbox from "./DoneCheckbox";
+import { useActivityHandlers, useCalendarIx } from "./Interaction";
 import { DAYS_SHORT, addDays, fmtTime, isSameDay, pad, startOfDay } from "@/lib/date";
 
 export const HOUR_H = 56;
 const GUTTER = 56;
+const SNAP_MIN = 15;
+const MIN_MS = 60_000;
+const DAY_MS = 86_400_000;
+
+/** Status drag: geser (move) atau ubah durasi (resize) */
+interface DragState {
+  mode: "move" | "resize";
+  ids: string[];
+  dMin: number;
+  dDay: number;
+}
 
 interface Props {
   days: Date[];
@@ -25,6 +37,94 @@ export default function TimeGrid({
   days, activities, now, editable, onSlotClick, onActivityClick, onDayClick, onToggleDone,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const colsRef = useRef<HTMLDivElement>(null);
+  const ix = useCalendarIx();
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  dragRef.current = drag;
+  /** true sesaat setelah drag selesai, agar klik yang menyusul diabaikan */
+  const justDragged = useRef(false);
+
+  /** Mulai drag dari blok aktivitas (mouse/pen saja; sentuh memakai tekan lama) */
+  function startDrag(e: React.PointerEvent, a: Activity, mode: "move" | "resize", dayIdx: number) {
+    if (!editable || e.button !== 0 || e.pointerType === "touch") return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // klik dengan modifier = pilih
+    e.stopPropagation();
+    const ids = mode === "resize" ? [a.id] : ix.dragIds(a);
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let started = false;
+
+    const colIndexAt = (x: number) => {
+      const cols = colsRef.current?.querySelectorAll<HTMLElement>("[data-day-col]");
+      if (!cols) return dayIdx;
+      for (let i = 0; i < cols.length; i++) {
+        const r = cols[i].getBoundingClientRect();
+        if (x >= r.left && x < r.right) return i;
+      }
+      return x < (cols[0]?.getBoundingClientRect().left ?? 0) ? 0 : cols.length - 1;
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+        started = true;
+        document.body.style.cursor = mode === "resize" ? "ns-resize" : "grabbing";
+        document.body.style.userSelect = "none";
+      }
+      // gulir otomatis saat mendekati tepi
+      const sc = scrollRef.current;
+      if (sc) {
+        const r = sc.getBoundingClientRect();
+        if (ev.clientY < r.top + 70) sc.scrollTop -= 14;
+        else if (ev.clientY > r.bottom - 40) sc.scrollTop += 14;
+      }
+      const dMin = Math.round((ev.clientY - y0) / HOUR_H * 60 / SNAP_MIN) * SNAP_MIN;
+      const dDay = mode === "move" ? colIndexAt(ev.clientX) - dayIdx : 0;
+      setDrag({ mode, ids, dMin, dDay });
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      const d = dragRef.current;
+      setDrag(null);
+      if (!started || !d) return;
+      justDragged.current = true;
+      setTimeout(() => (justDragged.current = false), 0);
+      if (d.mode === "move") {
+        const ms = d.dMin * MIN_MS + d.dDay * DAY_MS;
+        if (ms !== 0) ix.moveBy(d.ids, ms);
+      } else if (d.dMin !== 0) {
+        const act = activities.find((x) => x.id === a.id);
+        if (!act) return;
+        const s = new Date(act.start_at).getTime();
+        const end = Math.max(new Date(act.end_at).getTime() + d.dMin * MIN_MS, s + SNAP_MIN * MIN_MS);
+        ix.resize(a.id, new Date(end));
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  // Pratinjau posisi saat drag
+  const shown = drag
+    ? activities.map((a) => {
+        if (!drag.ids.includes(a.id)) return a;
+        const s = new Date(a.start_at).getTime();
+        const e = new Date(a.end_at).getTime();
+        if (drag.mode === "resize") {
+          const end = Math.max(e + drag.dMin * MIN_MS, s + SNAP_MIN * MIN_MS);
+          return { ...a, end_at: new Date(end).toISOString() };
+        }
+        const ms = drag.dMin * MIN_MS + drag.dDay * DAY_MS;
+        return { ...a, start_at: new Date(s + ms).toISOString(), end_at: new Date(e + ms).toISOString() };
+      })
+    : activities;
+
   const firstKey = days[0].toDateString();
   const multi = days.length > 1;
   // >3 hari (minggu penuh) diberi lebar minimum & bisa digeser; <=3 hari selalu muat layar
@@ -75,7 +175,7 @@ export default function TimeGrid({
         </div>
 
         {/* Grid jam */}
-        <div className="grid" style={{ gridTemplateColumns: cols }}>
+        <div ref={colsRef} className="grid" style={{ gridTemplateColumns: cols }}>
           <div className="relative" style={{ height: 24 * HOUR_H }}>
             {Array.from({ length: 24 }, (_, h) =>
               h === 0 ? null : (
@@ -89,15 +189,17 @@ export default function TimeGrid({
               ),
             )}
           </div>
-          {days.map((d) => (
+          {days.map((d, i) => (
             <DayColumn
               key={d.toDateString()}
               day={d}
-              activities={activities}
+              activities={shown}
+              dragging={drag}
+              onDragStart={(e, a, mode) => startDrag(e, a, mode, i)}
+              suppressClick={() => justDragged.current}
               now={now}
               editable={editable}
               onSlotClick={onSlotClick}
-              onActivityClick={onActivityClick}
               onToggleDone={onToggleDone}
             />
           ))}
@@ -156,15 +258,19 @@ function DayColumn({
   now,
   editable,
   onSlotClick,
-  onActivityClick,
   onToggleDone,
+  dragging,
+  onDragStart,
+  suppressClick,
 }: {
   day: Date;
   activities: Activity[];
+  dragging: DragState | null;
+  onDragStart: (e: React.PointerEvent, a: Activity, mode: "move" | "resize") => void;
+  suppressClick: () => boolean;
   now: Date;
   editable: boolean;
   onSlotClick: (start: Date) => void;
-  onActivityClick: (a: Activity) => void;
   onToggleDone?: (a: Activity) => void;
 }) {
   const { view } = useCategories();
@@ -194,6 +300,7 @@ function DayColumn({
 
   return (
     <div
+      data-day-col
       onClick={handleClick}
       className={`relative border-l border-line ${isToday ? "bg-[#fffaf5]" : ""} ${editable ? "cursor-cell" : ""}`}
       style={{
@@ -215,16 +322,16 @@ function DayColumn({
         const compact = height < 40;
 
         return (
-          <div
+          <Block
             key={seg.a.id}
-            role="button"
-            tabIndex={0}
-            onClick={() => onActivityClick(seg.a)}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onActivityClick(seg.a))}
+            a={seg.a}
+            editable={editable}
+            moving={!!dragging?.ids.includes(seg.a.id)}
+            onPointerDown={(e, mode) => onDragStart(e, seg.a, mode)}
+            suppressClick={suppressClick}
             title={[seg.a.title, `${fmtTime(start)} – ${fmtTime(end)}`, done ? "✓ Sudah dilakukan" : ""]
               .filter(Boolean)
               .join("\n")}
-            className="absolute cursor-pointer overflow-hidden rounded-md px-1.5 py-1 text-left transition-[filter,box-shadow] duration-200 outline-none hover:brightness-[0.97] hover:shadow-mock focus-visible:ring-2 focus-visible:ring-notion"
             style={{
               top: top + 1,
               height,
@@ -266,7 +373,7 @@ function DayColumn({
             {!compact && height > 64 && live && (
               <span className="mt-1 inline-block rounded-full bg-white/70 px-1.5 text-[10px] font-semibold">● Sekarang</span>
             )}
-          </div>
+          </Block>
         );
       })}
 
@@ -275,6 +382,70 @@ function DayColumn({
           <div className="absolute -top-[5px] -left-[5px] h-2.5 w-2.5 rounded-full bg-coral" />
           <div className="h-[2px] bg-coral" />
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Satu blok aktivitas di grid: klik, klik kanan, tekan lama, drag, dan pegangan ubah durasi */
+function Block({
+  a,
+  editable,
+  moving,
+  onPointerDown,
+  suppressClick,
+  title,
+  style,
+  children,
+}: {
+  a: Activity;
+  editable: boolean;
+  moving: boolean;
+  onPointerDown: (e: React.PointerEvent, mode: "move" | "resize") => void;
+  suppressClick: () => boolean;
+  title: string;
+  style: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const h = useActivityHandlers(a);
+  const selected = !!h["data-selected"];
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      {...h}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (suppressClick()) return;
+        h.onClick(e);
+      }}
+      onPointerDown={(e) => onPointerDown(e, "move")}
+      title={title}
+      aria-pressed={selected || undefined}
+      className={`group/block absolute overflow-hidden rounded-md px-1.5 py-1 text-left transition-[filter,box-shadow] duration-200 outline-none select-none [-webkit-touch-callout:none] hover:brightness-[0.97] hover:shadow-mock focus-visible:ring-2 focus-visible:ring-notion ${
+        editable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+      } ${moving ? "shadow-pop ring-2 ring-notion/60" : ""}`}
+      style={{
+        ...style,
+        ...(selected ? { boxShadow: "0 0 0 2px #0075de, 0 2px 8px rgba(0,117,222,0.25)", zIndex: 4 } : null),
+        ...(moving ? { zIndex: 6, opacity: 0.92 } : null),
+      }}
+    >
+      {children}
+      {selected && (
+        <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-notion text-[10px] font-bold text-white">
+          ✓
+        </span>
+      )}
+      {editable && (
+        <span
+          aria-hidden
+          onPointerDown={(e) => onPointerDown(e, "resize")}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-0 bottom-0 left-0 h-2 cursor-ns-resize opacity-0 group-hover/block:opacity-100 max-md:hidden"
+        >
+          <span className="mx-auto mt-[3px] block h-[3px] w-6 rounded-full bg-current opacity-40" />
+        </span>
       )}
     </div>
   );

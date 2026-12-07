@@ -1,11 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, List, Loader2, Plus, Rows3 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
-import type { Activity } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DAYS_SHORT, MONTHS, MONTHS_SHORT, addDays, addMonths, fmtDayLong, isSameDay, startOfDay, startOfMonth,
+  ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, CopyPlus,
+  Globe, List, Loader2, Lock, MoreHorizontal, MousePointerClick, PenLine, Plus, Rows3, Tag, Trash2, X,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { PHOTO_BUCKET, type Activity, type Status } from "@/lib/types";
+import { STATUSES, STATUS_KEYS } from "@/lib/categories";
+import {
+  DAYS_SHORT, MONTHS, MONTHS_SHORT, addDays, addMonths, fmtDateInput, fmtDayLong, isSameDay, startOfDay, startOfMonth,
   startOfWeek,
 } from "@/lib/date";
 import { useIsMobile } from "@/lib/useMediaQuery";
@@ -14,7 +18,9 @@ import DayPanel from "./DayPanel";
 import MonthView from "./MonthView";
 import AgendaView from "./AgendaView";
 import ActivityPanel, { type PanelState } from "./ActivityPanel";
-import { CategoriesProvider } from "./CategoriesContext";
+import { CategoriesProvider, useCategories } from "./CategoriesContext";
+import { CalendarIxProvider, type CalendarIx } from "./Interaction";
+import Menu, { type MenuItem } from "../ui/Menu";
 
 type View = "day" | "week" | "month" | "agenda";
 const VIEWS: { key: View; label: string; mobileLabel: string }[] = [
@@ -26,7 +32,18 @@ const VIEWS: { key: View; label: string; mobileLabel: string }[] = [
 const VIEW_KEY = "dar:view";
 const MOBILE_WEEK_DAYS = 3;
 
-export default function CalendarApp({ ownerId, editable }: { ownerId: string; editable: boolean }) {
+const DAY_MS = 86_400_000;
+
+export default function CalendarApp(props: { ownerId: string; editable: boolean }) {
+  // Provider kategori dipasang di luar agar menu konteks bisa memakai daftar kategori
+  return (
+    <CategoriesProvider ownerId={props.ownerId}>
+      <CalendarInner {...props} />
+    </CategoriesProvider>
+  );
+}
+
+function CalendarInner({ ownerId, editable }: { ownerId: string; editable: boolean }) {
   const supabase = useMemo(() => createClient(), []);
   const isMobile = useIsMobile();
   // Tanggal dihitung di browser (zona waktu pengguna), bukan di server
@@ -38,6 +55,18 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelState | null>(null);
+  const { categories } = useCategories();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  const [moveDialog, setMoveDialog] = useState<string[] | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((text: string, undo?: () => void) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ text, undo });
+    toastTimer.current = setTimeout(() => setToast(null), 5000);
+  }, []);
 
   useEffect(() => {
     const n = new Date();
@@ -104,6 +133,16 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
     load();
   }, [load]);
 
+  // Referensi terbaru untuk handler yang dipanggil belakangan (undo, keyboard)
+  const actsRef = useRef(activities);
+  actsRef.current = activities;
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => keyHandler.current(e);
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, []);
+
   if (!date || !now || !range) {
     return (
       <div className="flex flex-1 items-center justify-center text-stone">
@@ -149,6 +188,230 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
     }
   };
 
+  // ------------------------------------------------------------------
+  // Aksi untuk satu atau banyak aktivitas (menu konteks, pilihan, drag)
+  // ------------------------------------------------------------------
+  const byIds = (ids: string[]) => actsRef.current.filter((a) => ids.includes(a.id));
+  const shift = (iso: string, ms: number) => new Date(new Date(iso).getTime() + ms).toISOString();
+
+  async function patchMany(ids: string[], fn: (a: Activity) => Partial<Activity>) {
+    const patches = byIds(ids).map((a) => ({ id: a.id, patch: fn(a) }));
+    if (!patches.length) return false;
+    setActivities((list) =>
+      list.map((a) => {
+        const p = patches.find((x) => x.id === a.id);
+        return p ? { ...a, ...p.patch } : a;
+      }),
+    );
+    const results = await Promise.all(
+      patches.map((p) => supabase.from("activities").update(p.patch).eq("id", p.id)),
+    );
+    const err = results.find((r) => r.error)?.error;
+    if (err) {
+      setError(err.message);
+      load();
+      return false;
+    }
+    return true;
+  }
+
+  async function moveBy(ids: string[], ms: number, silent = false) {
+    if (!editable || !ms) return;
+    const ok = await patchMany(ids, (a) => ({ start_at: shift(a.start_at, ms), end_at: shift(a.end_at, ms) }));
+    if (ok && !silent) showToast(`${ids.length} aktivitas dipindah`, () => moveBy(ids, -ms, true));
+  }
+
+  async function resize(id: string, end: Date) {
+    const before = byIds([id])[0]?.end_at;
+    const ok = await patchMany([id], () => ({ end_at: end.toISOString() }));
+    if (ok && before) showToast("Durasi diubah", () => patchMany([id], () => ({ end_at: before })));
+  }
+
+  async function setStatusMany(ids: string[], status: Status) {
+    await patchMany(ids, () => ({ status }));
+  }
+
+  async function setPostedMany(ids: string[], is_posted: boolean) {
+    const ok = await patchMany(ids, () => ({ is_posted }));
+    if (ok) showToast(is_posted ? `${ids.length} aktivitas diposting` : `${ids.length} aktivitas jadi privat`);
+  }
+
+  async function setCategoryMany(ids: string[], category_id: string | null) {
+    await patchMany(ids, () => ({ category_id }));
+  }
+
+  /** Duplikat (beserta fotonya), opsional digeser sejauh ms */
+  async function duplicate(ids: string[], ms = 0) {
+    if (!editable) return;
+    const src = byIds(ids);
+    if (!src.length) return;
+    const rows = src.map((a) => ({
+      user_id: ownerId,
+      title: a.title,
+      description: a.description,
+      category_id: a.category_id,
+      status: "planned" as Status,
+      is_posted: false,
+      start_at: shift(a.start_at, ms),
+      end_at: shift(a.end_at, ms),
+    }));
+    const { data, error } = await supabase.from("activities").insert(rows).select("id");
+    if (error || !data) return setError(error?.message ?? "Gagal menduplikat.");
+    const newIds = data.map((r) => r.id as string);
+
+    // Salin foto/video ke aktivitas baru
+    const withMedia = src.map((a, i) => ({ a, newId: newIds[i] })).filter((x) => x.a.photo_count > 0 && x.newId);
+    if (withMedia.length) {
+      const { data: media } = await supabase
+        .from("activity_photos")
+        .select("activity_id, path")
+        .in("activity_id", withMedia.map((x) => x.a.id));
+      for (const m of media ?? []) {
+        const target = withMedia.find((x) => x.a.id === m.activity_id)!.newId;
+        const ext = m.path.split(".").pop() ?? "jpg";
+        const path = `${ownerId}/${target}/${crypto.randomUUID()}.${ext}`;
+        const cp = await supabase.storage.from(PHOTO_BUCKET).copy(m.path, path);
+        if (!cp.error) await supabase.from("activity_photos").insert({ activity_id: target, user_id: ownerId, path });
+      }
+    }
+
+    setSelected(new Set());
+    await load();
+    showToast(`${newIds.length} aktivitas diduplikat`, async () => {
+      const { data: m } = await supabase.from("activity_photos").select("path").in("activity_id", newIds);
+      const paths = (m ?? []).map((r: { path: string }) => r.path);
+      if (paths.length) await supabase.storage.from(PHOTO_BUCKET).remove(paths);
+      await supabase.from("activities").delete().in("id", newIds);
+      load();
+    });
+  }
+
+  async function removeMany(ids: string[]) {
+    if (!editable || !ids.length) return;
+    const n = ids.length;
+    const label = n === 1 ? `"${byIds(ids)[0]?.title ?? "aktivitas ini"}"` : `${n} aktivitas`;
+    if (!confirm(`Hapus ${label} beserta fotonya? Tindakan ini tidak bisa dibatalkan.`)) return;
+    const { data } = await supabase.from("activity_photos").select("path").in("activity_id", ids);
+    const paths = (data ?? []).map((r: { path: string }) => r.path);
+    if (paths.length) await supabase.storage.from(PHOTO_BUCKET).remove(paths);
+    const { error } = await supabase.from("activities").delete().in("id", ids);
+    if (error) return setError(error.message);
+    setActivities((list) => list.filter((a) => !ids.includes(a.id)));
+    setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
+    showToast(`${n} aktivitas dihapus`);
+  }
+
+  const toggleSelect = (id: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const ix: CalendarIx = {
+    editable,
+    selected,
+    click: (a, e) => {
+      if (editable && (e.ctrlKey || e.metaKey || e.shiftKey || selected.size > 0)) return toggleSelect(a.id);
+      openActivity(a);
+    },
+    menu: (a, x, y) => setMenu({ x, y, ids: selected.has(a.id) && selected.size > 1 ? [...selected] : [a.id] }),
+    dragIds: (a) => (selected.has(a.id) ? [...selected] : [a.id]),
+    moveBy: (ids, ms) => moveBy(ids, ms),
+    resize,
+  };
+
+  function menuItems(ids: string[]): MenuItem[] {
+    const list = byIds(ids);
+    const one = list.length === 1 ? list[0] : null;
+    if (!editable) return one ? [{ label: "Lihat detail", icon: <PenLine size={15} />, onSelect: () => openActivity(one) }] : [];
+    const allDone = list.every((a) => a.status === "done");
+    const allPosted = list.every((a) => a.is_posted);
+    const allSelected = list.every((a) => selected.has(a.id));
+    return [
+      ...(one ? [{ label: "Buka & edit", icon: <PenLine size={15} />, hint: "Enter", onSelect: () => openActivity(one) }] : []),
+      {
+        label: allDone ? "Tandai belum dilakukan" : "Tandai sudah dilakukan",
+        icon: allDone ? <Circle size={15} /> : <CheckCircle2 size={15} />,
+        onSelect: () => setStatusMany(ids, allDone ? "planned" : "done"),
+      },
+      {
+        label: "Status",
+        icon: <Circle size={15} />,
+        submenu: STATUS_KEYS.map((k) => ({
+          label: STATUSES[k].label,
+          checked: list.every((a) => a.status === k),
+          onSelect: () => setStatusMany(ids, k),
+        })),
+      },
+      {
+        label: "Kategori",
+        icon: <Tag size={15} />,
+        submenu: [
+          ...categories.map((c) => ({
+            label: `${c.emoji} ${c.name}`,
+            checked: list.every((a) => a.category_id === c.id),
+            onSelect: () => setCategoryMany(ids, c.id),
+          })),
+          { label: "Tanpa kategori", checked: list.every((a) => !a.category_id), onSelect: () => setCategoryMany(ids, null) },
+        ],
+      },
+      "divider",
+      { label: "Duplikat", icon: <Copy size={15} />, hint: "Ctrl+D", onSelect: () => duplicate(ids) },
+      { label: "Duplikat ke besok", icon: <CopyPlus size={15} />, onSelect: () => duplicate(ids, DAY_MS) },
+      { label: "Pindah ke besok", icon: <ArrowRight size={15} />, onSelect: () => moveBy(ids, DAY_MS) },
+      { label: "Pindah ke kemarin", icon: <ArrowLeft size={15} />, onSelect: () => moveBy(ids, -DAY_MS) },
+      { label: "Pindah ke tanggal…", icon: <CalendarDays size={15} />, onSelect: () => setMoveDialog(ids) },
+      "divider",
+      {
+        label: allPosted ? "Batalkan posting" : "Posting ke beranda",
+        icon: allPosted ? <Lock size={15} /> : <Globe size={15} />,
+        onSelect: () => setPostedMany(ids, !allPosted),
+      },
+      {
+        label: allSelected ? "Batal pilih" : "Pilih",
+        icon: <MousePointerClick size={15} />,
+        hint: allSelected ? undefined : "Ctrl+klik",
+        onSelect: () =>
+          setSelected((s) => {
+            const next = new Set(s);
+            ids.forEach((id) => (allSelected ? next.delete(id) : next.add(id)));
+            return next;
+          }),
+      },
+      "divider",
+      {
+        label: ids.length > 1 ? `Hapus ${ids.length} aktivitas` : "Hapus",
+        icon: <Trash2 size={15} />,
+        danger: true,
+        hint: "Del",
+        onSelect: () => removeMany(ids),
+      },
+    ];
+  }
+
+  keyHandler.current = (e: KeyboardEvent) => {
+    if (panel || menu || moveDialog || !editable) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("input, textarea, select, [contenteditable=true]")) return;
+    if (e.key === "Escape" && selected.size) {
+      setSelected(new Set());
+    } else if ((e.key === "Delete" || e.key === "Backspace") && selected.size) {
+      e.preventDefault();
+      removeMany([...selected]);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selected.size) {
+      e.preventDefault();
+      duplicate([...selected]);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && activities.length) {
+      e.preventDefault();
+      setSelected(new Set(activities.map((a) => a.id)));
+    }
+  };
+
+  /** Klik slot kosong: keluar dari mode pilih, atau buat aktivitas baru */
+  const slotClick = (d: Date) => (selected.size ? setSelected(new Set()) : openCreate(d));
+
   const title = (() => {
     if (view === "day") {
       return isMobile
@@ -170,7 +433,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
   ).slice(0, view === "week" ? (isMobile ? MOBILE_WEEK_DAYS : 7) : 1);
 
   return (
-    <CategoriesProvider ownerId={ownerId}>
+    <CalendarIxProvider value={ix}>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Toolbar */}
         <div className="flex items-center gap-1.5 border-b border-line px-2 py-2 sm:flex-wrap sm:gap-x-3 sm:gap-y-2 sm:px-3 sm:py-2.5 md:px-5">
@@ -262,7 +525,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
                   activities={activities}
                   now={now}
                   editable={editable}
-                  onSlotClick={openCreate}
+                  onSlotClick={slotClick}
                   onActivityClick={openActivity}
                   onToggleDone={toggleDone}
                 />
@@ -289,7 +552,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
                 activities={activities}
                 now={now}
                 editable={editable}
-                onSlotClick={openCreate}
+                onSlotClick={slotClick}
                 onActivityClick={openActivity}
                 onDayClick={goToDay}
                 onToggleDone={toggleDone}
@@ -333,7 +596,7 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
         </div>
 
         {/* Tombol tambah mengambang (HP) */}
-        {editable && (
+        {editable && selected.size === 0 && (
           <button
             onClick={() => openCreate()}
             className="absolute right-4 bottom-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-notion text-white shadow-[0_6px_20px_rgba(0,117,222,0.35)] transition-transform duration-200 active:scale-95 sm:hidden"
@@ -341,6 +604,86 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
           >
             <Plus size={26} />
           </button>
+        )}
+
+        {/* Toolbar saat ada aktivitas yang dipilih */}
+        {selected.size > 0 && (
+          <div className="absolute bottom-4 left-1/2 z-40 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 rounded-xl bg-midnight px-1.5 py-1.5 text-white shadow-pop">
+            <span className="px-2 text-[13px] font-semibold whitespace-nowrap tabular-nums">{selected.size} dipilih</span>
+            <span className="mx-0.5 h-5 w-px bg-white/20" />
+            {[
+              { label: "Selesai", icon: CheckCircle2, run: () => setStatusMany([...selected], "done") },
+              { label: "Pindah", icon: CalendarDays, run: () => setMoveDialog([...selected]) },
+              { label: "Duplikat", icon: Copy, run: () => duplicate([...selected]) },
+              { label: "Hapus", icon: Trash2, run: () => removeMany([...selected]) },
+            ].map((b) => (
+              <button
+                key={b.label}
+                onClick={b.run}
+                className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-medium hover:bg-white/10"
+                title={b.label}
+              >
+                <b.icon size={16} />
+                <span className="hidden sm:inline">{b.label}</span>
+              </button>
+            ))}
+            <button
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu({ x: r.left, y: r.top - 8, ids: [...selected] });
+              }}
+              className="rounded-lg p-1.5 hover:bg-white/10"
+              aria-label="Aksi lainnya"
+            >
+              <MoreHorizontal size={17} />
+            </button>
+            <button onClick={() => setSelected(new Set())} className="rounded-lg p-1.5 hover:bg-white/10" aria-label="Batal pilih">
+              <X size={17} />
+            </button>
+          </div>
+        )}
+
+        {/* Notifikasi singkat + urungkan */}
+        {toast && (
+          <div
+            className={`animate-fade-in absolute left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-charcoal px-3.5 py-2 text-[13px] text-white shadow-pop ${
+              selected.size ? "bottom-20" : "bottom-4 max-sm:bottom-20"
+            }`}
+          >
+            <span className="whitespace-nowrap">{toast.text}</span>
+            {toast.undo && (
+              <button
+                onClick={() => {
+                  toast.undo?.();
+                  setToast(null);
+                }}
+                className="font-semibold text-[#62aef0] hover:underline"
+              >
+                Urungkan
+              </button>
+            )}
+          </div>
+        )}
+
+        {menu && (
+          <Menu
+            x={menu.x}
+            y={menu.y}
+            title={menu.ids.length > 1 ? `${menu.ids.length} aktivitas dipilih` : byIds(menu.ids)[0]?.title}
+            items={menuItems(menu.ids)}
+            onClose={() => setMenu(null)}
+          />
+        )}
+
+        {moveDialog && (
+          <MoveDialog
+            activities={byIds(moveDialog)}
+            onClose={() => setMoveDialog(null)}
+            onMove={(ms) => {
+              moveBy(moveDialog, ms);
+              setMoveDialog(null);
+            }}
+          />
         )}
 
         {panel && (
@@ -354,6 +697,60 @@ export default function CalendarApp({ ownerId, editable }: { ownerId: string; ed
           />
         )}
       </div>
-    </CategoriesProvider>
+    </CalendarIxProvider>
+  );
+}
+
+/** Pindahkan aktivitas ke tanggal lain (jam tetap sama) */
+function MoveDialog({
+  activities,
+  onClose,
+  onMove,
+}: {
+  activities: Activity[];
+  onClose: () => void;
+  onMove: (ms: number) => void;
+}) {
+  const first = activities.reduce<Date | null>((min, a) => {
+    const d = new Date(a.start_at);
+    return !min || d < min ? d : min;
+  }, null);
+  const base = first ? startOfDay(first) : startOfDay(new Date());
+  const [value, setValue] = useState(fmtDateInput(base));
+  const target = new Date(`${value}T00:00`);
+  const days = isNaN(target.getTime()) ? 0 : Math.round((target.getTime() - base.getTime()) / DAY_MS);
+
+  return (
+    <div className="fixed inset-0 z-[75] flex items-end justify-center sm:items-center" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <div className="animate-fade-in absolute inset-0 bg-black/30" onClick={onClose} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (days) onMove(days * DAY_MS);
+          else onClose();
+        }}
+        className="relative w-full rounded-t-2xl bg-white p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-pop sm:max-w-[360px] sm:rounded-xl"
+      >
+        <h2 className="text-[17px] font-semibold">Pindah ke tanggal</h2>
+        <p className="mt-1 text-sm text-graphite">
+          {activities.length === 1 ? `"${activities[0].title}"` : `${activities.length} aktivitas`} dipindah dengan jam yang sama.
+        </p>
+        <input
+          type="date"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className="input mt-4"
+          autoFocus
+          required
+        />
+        <p className="mt-2 h-5 text-xs text-stone">
+          {days === 0 ? "Tanggal sama" : days > 0 ? `${days} hari ke depan` : `${-days} hari ke belakang`}
+        </p>
+        <div className="mt-3 flex justify-end gap-2">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Batal</button>
+          <button className="btn btn-primary" disabled={!days}>Pindahkan</button>
+        </div>
+      </form>
+    </div>
   );
 }

@@ -401,8 +401,10 @@ create policy "photos: delete own" on public.activity_photos
 -- Struktur path: {user_id}/{activity_id}/{uuid}.{ext}
 -- ---------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('activity-photos', 'activity-photos', false, 5242880,
-        array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif'])
+-- Foto maks 5 MB & video maks 50 MB dibatasi di aplikasi; batas bucket = 50 MB
+values ('activity-photos', 'activity-photos', false, 52428800,
+        array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif',
+              'video/mp4','video/webm','video/quicktime'])
 on conflict (id) do update
   set public = excluded.public,
       file_size_limit = excluded.file_size_limit,
@@ -435,3 +437,107 @@ create policy "activity-photos: delete own" on storage.objects
     bucket_id = 'activity-photos'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+
+-- =====================================================================
+-- LIKE & KOMENTAR pada postingan (aktivitas yang di-posting)
+-- =====================================================================
+
+-- Helper: user yang login boleh melihat aktivitas ini? (pemilik, atau di-posting & profil publik)
+create or replace function public.can_view_activity(aid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.activities a
+    join public.profiles p on p.id = a.user_id
+    where a.id = aid
+      and (a.user_id = auth.uid() or (a.is_posted and p.is_public))
+  );
+$$;
+grant execute on function public.can_view_activity(uuid) to anon, authenticated;
+
+-- Helper: pemilik aktivitas = user yang login? (boleh menghapus komentar di postingannya)
+create or replace function public.owns_activity(aid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.activities a where a.id = aid and a.user_id = auth.uid());
+$$;
+grant execute on function public.owns_activity(uuid) to anon, authenticated;
+
+create table if not exists public.post_likes (
+  activity_id  uuid not null references public.activities (id) on delete cascade,
+  user_id      uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  primary key (activity_id, user_id)
+);
+create index if not exists post_likes_user_idx on public.post_likes (user_id);
+
+create table if not exists public.post_comments (
+  id           uuid primary key default gen_random_uuid(),
+  activity_id  uuid not null references public.activities (id) on delete cascade,
+  user_id      uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  body         text not null check (char_length(btrim(body)) between 1 and 1000),
+  created_at   timestamptz not null default now()
+);
+create index if not exists post_comments_activity_idx on public.post_comments (activity_id, created_at);
+
+grant select on public.post_likes, public.post_comments to anon, authenticated;
+grant insert, delete on public.post_likes, public.post_comments to authenticated;
+
+alter table public.post_likes    enable row level security;
+alter table public.post_comments enable row level security;
+
+drop policy if exists "likes: read visible" on public.post_likes;
+create policy "likes: read visible" on public.post_likes
+  for select using (public.can_view_activity(activity_id));
+
+drop policy if exists "likes: insert own on visible" on public.post_likes;
+create policy "likes: insert own on visible" on public.post_likes
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_view_activity(activity_id));
+
+drop policy if exists "likes: delete own" on public.post_likes;
+create policy "likes: delete own" on public.post_likes
+  for delete to authenticated using (user_id = auth.uid());
+
+drop policy if exists "comments: read visible" on public.post_comments;
+create policy "comments: read visible" on public.post_comments
+  for select using (public.can_view_activity(activity_id));
+
+drop policy if exists "comments: insert own on visible" on public.post_comments;
+create policy "comments: insert own on visible" on public.post_comments
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_view_activity(activity_id));
+
+drop policy if exists "comments: delete own or on own post" on public.post_comments;
+create policy "comments: delete own or on own post" on public.post_comments
+  for delete to authenticated
+  using (user_id = auth.uid() or public.owns_activity(activity_id));
+
+-- Nama penulis komentar (username, nama, avatar) tetap tampil walaupun profilnya privat,
+-- tanpa membuka data profil lainnya.
+create or replace function public.comment_authors(p_ids uuid[])
+returns table (id uuid, username text, full_name text, avatar_url text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id, p.username, p.full_name, p.avatar_url
+  from public.profiles p
+  where p.id = any (p_ids)
+    and exists (
+      select 1 from public.post_comments c
+      where c.user_id = p.id and public.can_view_activity(c.activity_id)
+    );
+$$;
+grant execute on function public.comment_authors(uuid[]) to anon, authenticated;

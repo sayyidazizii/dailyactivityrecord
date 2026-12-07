@@ -62,7 +62,6 @@ export default function AgendaView({
                       activity={a}
                       now={now}
                       editable={editable}
-                      onClick={() => onActivityClick(a)}
                       onToggleDone={() => onToggleDone(a)}
                     />
                   ))

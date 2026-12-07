@@ -102,7 +102,6 @@ export default function DayPanel({
               activity={a}
               now={now}
               editable={editable}
-              onClick={() => onActivityClick(a)}
               onToggleDone={() => onToggleDone(a)}
             />
           ))

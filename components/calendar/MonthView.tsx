@@ -1,11 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import type { Activity } from "@/lib/types";
+import type { CategoryView } from "@/lib/categories";
+import { useActivityHandlers, useCalendarIx } from "./Interaction";
 import { DAYS_SHORT, addDays, fmtDayShort, fmtTime, isSameDay, startOfDay } from "@/lib/date";
 import { useCategories } from "./CategoriesContext";
 import ActivityRow from "./ActivityRow";
 
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
+const DRAG_TYPE = "application/x-dar-activity";
 
 function itemsOn(activities: Activity[], d: Date) {
   const dStart = startOfDay(d);
@@ -42,6 +46,8 @@ export default function MonthView({
   onToggleDone: (a: Activity) => void;
 }) {
   const { view } = useCategories();
+  const ix = useCalendarIx();
+  const [dropKey, setDropKey] = useState<string | null>(null);
   const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
 
   if (compact) {
@@ -104,7 +110,6 @@ export default function MonthView({
                 activity={a}
                 now={now}
                 editable={editable}
-                onClick={() => onActivityClick(a)}
                 onToggleDone={() => onToggleDone(a)}
               />
             ))
@@ -133,8 +138,26 @@ export default function MonthView({
             <div
               key={d.toDateString()}
               onClick={(e) => e.target === e.currentTarget && onDayClick(d)}
+              onDragOver={(e) => {
+                if (!editable || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setDropKey(d.toDateString());
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropKey(null);
+              }}
+              onDrop={(e) => {
+                setDropKey(null);
+                const raw = e.dataTransfer.getData(DRAG_TYPE);
+                if (!raw) return;
+                e.preventDefault();
+                const { ids, from } = JSON.parse(raw) as { ids: string[]; from: number };
+                const days = Math.round((startOfDay(d).getTime() - from) / 86_400_000);
+                if (days !== 0) ix.moveBy(ids, days * 86_400_000);
+              }}
               className={`min-h-[108px] cursor-pointer border-r border-b border-line p-1.5 transition-colors duration-200 hover:bg-[#fbfaf9] ${
-                inMonth ? "" : "bg-canvas/50"
+                dropKey === d.toDateString() ? "!bg-skytint ring-2 ring-notion ring-inset" : inMonth ? "" : "bg-canvas/50"
               }`}
             >
               <button
@@ -146,23 +169,9 @@ export default function MonthView({
                 {d.getDate()}
               </button>
               <div className="space-y-0.5">
-                {shown.map((a) => {
-                  const cat = view(a.category_id);
-                  return (
-                    <button
-                      key={a.id}
-                      onClick={() => onActivityClick(a)}
-                      className="flex w-full items-center gap-1.5 truncate rounded px-1 py-0.5 text-left text-[11px] hover:bg-hover"
-                      title={a.title}
-                    >
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cat.color }} />
-                      <span className="shrink-0 text-stone tabular-nums">{fmtTime(new Date(a.start_at))}</span>
-                      <span className={`truncate font-medium ${a.status === "done" ? "text-black/45 line-through" : ""}`}>
-                        {a.title}
-                      </span>
-                    </button>
-                  );
-                })}
+                {shown.map((a) => (
+                  <MonthChip key={a.id} a={a} cat={view(a.category_id)} day={d} editable={editable} />
+                ))}
                 {items.length > shown.length && (
                   <button onClick={() => onDayClick(d)} className="px-1 text-[11px] font-medium text-stone hover:text-ink">
                     +{items.length - shown.length} lagi
@@ -174,5 +183,30 @@ export default function MonthView({
         })}
       </div>
     </div>
+  );
+}
+
+function MonthChip({ a, cat, day, editable }: { a: Activity; cat: CategoryView; day: Date; editable: boolean }) {
+  const h = useActivityHandlers(a);
+  const ix = useCalendarIx();
+  const selected = !!h["data-selected"];
+  return (
+    <button
+      {...h}
+      draggable={editable}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ ids: ix.dragIds(a), from: startOfDay(day).getTime() }));
+      }}
+      aria-pressed={selected || undefined}
+      className={`flex w-full items-center gap-1.5 truncate rounded px-1 py-0.5 text-left text-[11px] select-none ${
+        selected ? "bg-skytint ring-1 ring-notion" : "hover:bg-hover"
+      } ${editable ? "cursor-grab active:cursor-grabbing" : ""}`}
+      title={a.title}
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cat.color }} />
+      <span className="shrink-0 text-stone tabular-nums">{fmtTime(new Date(a.start_at))}</span>
+      <span className={`truncate font-medium ${a.status === "done" ? "text-black/45 line-through" : ""}`}>{a.title}</span>
+    </button>
   );
 }

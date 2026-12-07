@@ -12,13 +12,18 @@ export interface FeedItem {
   profile: { username: string; full_name: string | null; is_public: boolean } | null;
   category: { name: string; emoji: string; color: ColorKey } | null;
   photos: { id: string; path: string; url: string | null }[];
+  like_count: number;
+  comment_count: number;
+  /** user yang sedang login sudah menyukai postingan ini */
+  liked: boolean;
 }
 
 export const FEED_SELECT =
   "id, user_id, title, description, status, start_at, end_at," +
   " profile:profiles(username, full_name, is_public)," +
   " category:categories(name, emoji, color)," +
-  " photos:activity_photos(id, path, created_at)";
+  " photos:activity_photos(id, path, created_at)," +
+  " likes:post_likes(count), comments:post_comments(count)";
 
 export function feedCategory(c: FeedItem["category"]): CategoryView {
   if (!c) return UNCATEGORIZED;

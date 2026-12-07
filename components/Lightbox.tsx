@@ -2,17 +2,21 @@
 
 import { useEffect } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { isVideoSrc } from "@/lib/media";
 
 export default function Lightbox({
   images,
   index,
   onIndex,
   onClose,
+  isVideo = isVideoSrc,
 }: {
+  /** URL foto atau video */
   images: string[];
   index: number;
   onIndex: (i: number) => void;
   onClose: () => void;
+  isVideo?: (src: string) => boolean;
 }) {
   const n = images.length;
 
@@ -62,13 +66,25 @@ export default function Lightbox({
           </button>
         </>
       )}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={images[index]}
-        alt=""
-        className="max-h-[88dvh] max-w-[94vw] rounded-lg object-contain"
-        onClick={(e) => e.stopPropagation()}
-      />
+      {isVideo(images[index]) ? (
+        <video
+          key={images[index]}
+          src={images[index]}
+          controls
+          autoPlay
+          playsInline
+          className="max-h-[88dvh] max-w-[94vw] rounded-lg bg-black"
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={images[index]}
+          alt=""
+          className="max-h-[88dvh] max-w-[94vw] rounded-lg object-contain"
+          onClick={(e) => e.stopPropagation()}
+        />
+      )}
       {n > 1 && (
         <span className="absolute bottom-5 text-sm text-white/70">
           {index + 1} / {n}

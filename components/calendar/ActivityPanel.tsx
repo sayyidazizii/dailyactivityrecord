@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlignLeft, Calendar, ChevronLeft, ChevronRight, CircleDot, Clock, Globe, ImagePlus, Loader2, Lock, Plus,
-  Settings2, Tag, Trash2, X,
+  AlignLeft, Calendar, CircleDot, Clock, Globe, ImagePlus, Loader2, Lock, Plus,
+  Play, Settings2, Tag, Trash2, X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { COLOR_KEYS, STATUSES, STATUS_KEYS } from "@/lib/categories";
@@ -12,9 +12,11 @@ import { PHOTO_BUCKET, type Activity, type ActivityPhoto, type Status } from "@/
 import { addDays, fmtDateInput, fmtDayLong, fmtDuration, fmtTime } from "@/lib/date";
 import { useCategories } from "./CategoriesContext";
 import DoneCheckbox from "./DoneCheckbox";
-
-const MAX_PHOTOS = 10;
-const MAX_SIZE = 5 * 1024 * 1024;
+import Lightbox from "../Lightbox";
+import {
+  IMAGE_MAX_BYTES, MAX_MEDIA as MAX_PHOTOS, MAX_VIDEOS, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS, fmtBytes, isVideoSrc,
+  readVideoDuration,
+} from "@/lib/media";
 
 interface ExistingPhoto {
   id: string;
@@ -25,6 +27,7 @@ interface PendingPhoto {
   key: string;
   file: File;
   url: string;
+  video: boolean;
 }
 
 export interface PanelState {
@@ -143,26 +146,51 @@ export default function ActivityPanel({
     ...pending.map((p) => p.url),
   ];
 
-  function addFiles(list: FileList | File[]) {
+  // blob: URL tidak punya ekstensi, jadi jenis media pending dicatat terpisah
+  const pendingVideoUrls = new Set(pending.filter((p) => p.video).map((p) => p.url));
+  const isGalleryVideo = (src: string) => pendingVideoUrls.has(src) || isVideoSrc(src);
+  const videoCount = photos.filter((p) => isVideoSrc(p.path)).length + pending.filter((p) => p.video).length;
+
+  async function addFiles(list: FileList | File[]) {
     setError(null);
     const files = Array.from(list);
-    const room = MAX_PHOTOS - photos.length - pending.length;
+    let room = MAX_PHOTOS - photos.length - pending.length;
+    let videoRoom = MAX_VIDEOS - videoCount;
     const accepted: PendingPhoto[] = [];
+    const problems: string[] = [];
     for (const f of files) {
-      if (!f.type.startsWith("image/")) {
-        setError(`"${f.name}" bukan file gambar.`);
+      const video = f.type.startsWith("video/");
+      if (!video && !f.type.startsWith("image/")) {
+        problems.push(`"${f.name}" bukan foto atau video.`);
         continue;
       }
-      if (f.size > MAX_SIZE) {
-        setError(`"${f.name}" lebih dari 5 MB.`);
-        continue;
-      }
-      if (accepted.length >= room) {
-        setError(`Maksimal ${MAX_PHOTOS} foto per aktivitas.`);
+      if (room <= 0) {
+        problems.push(`Maksimal ${MAX_PHOTOS} foto/video per aktivitas.`);
         break;
       }
-      accepted.push({ key: crypto.randomUUID(), file: f, url: URL.createObjectURL(f) });
+      if (video) {
+        if (videoRoom <= 0) {
+          problems.push(`Maksimal ${MAX_VIDEOS} video per aktivitas.`);
+          continue;
+        }
+        if (f.size > VIDEO_MAX_BYTES) {
+          problems.push(`Video "${f.name}" ${fmtBytes(f.size)}, maksimal ${fmtBytes(VIDEO_MAX_BYTES)}.`);
+          continue;
+        }
+        const dur = await readVideoDuration(f);
+        if (dur !== null && dur > VIDEO_MAX_SECONDS + 1) {
+          problems.push(`Video "${f.name}" ${Math.round(dur)} detik, maksimal ${VIDEO_MAX_SECONDS / 60} menit.`);
+          continue;
+        }
+        videoRoom--;
+      } else if (f.size > IMAGE_MAX_BYTES) {
+        problems.push(`Foto "${f.name}" ${fmtBytes(f.size)}, maksimal ${fmtBytes(IMAGE_MAX_BYTES)}.`);
+        continue;
+      }
+      room--;
+      accepted.push({ key: crypto.randomUUID(), file: f, url: URL.createObjectURL(f), video });
     }
+    if (problems.length) setError(problems.join(" "));
     if (accepted.length) setPending((p) => [...p, ...accepted]);
   }
 
@@ -175,7 +203,7 @@ export default function ActivityPanel({
   }
 
   async function removeExisting(photo: ExistingPhoto) {
-    if (!confirm("Hapus foto ini?")) return;
+    if (!confirm(isVideoSrc(photo.path) ? "Hapus video ini?" : "Hapus foto ini?")) return;
     const { error: e1 } = await supabase.storage.from(PHOTO_BUCKET).remove([photo.path]);
     const { error: e2 } = await supabase.from("activity_photos").delete().eq("id", photo.id);
     if (e1 || e2) return setError((e1 ?? e2)!.message);
@@ -260,7 +288,9 @@ export default function ActivityPanel({
       }
 
       for (const p of pending) {
-        const ext = (p.file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+        const fallback = p.video ? "mp4" : "jpg";
+        let ext = (p.file.name.split(".").pop() || fallback).toLowerCase().replace(/[^a-z0-9]/g, "") || fallback;
+        if (p.video && !["mp4", "webm", "mov", "m4v"].includes(ext)) ext = fallback;
         const path = `${ownerId}/${id}/${crypto.randomUUID()}.${ext}`;
         const up = await supabase.storage
           .from(PHOTO_BUCKET)
@@ -554,7 +584,7 @@ export default function ActivityPanel({
 
             {/* Foto */}
             <div className="mt-6 mb-2 flex items-center gap-2 text-sm font-medium text-graphite">
-              <ImagePlus size={15} /> Foto
+              <ImagePlus size={15} /> Foto & video
               <span className="font-normal text-stone">
                 ({photos.length + pending.length}
                 {editable ? `/${MAX_PHOTOS}` : ""}) · opsional
@@ -563,7 +593,7 @@ export default function ActivityPanel({
 
             {photosLoading ? (
               <div className="flex items-center gap-2 py-4 text-sm text-stone">
-                <Loader2 size={15} className="animate-spin" /> Memuat foto…
+                <Loader2 size={15} className="animate-spin" /> Memuat media…
               </div>
             ) : (
               <div
@@ -585,6 +615,7 @@ export default function ActivityPanel({
                   <Thumb
                     key={p.id}
                     url={p.url}
+                    video={isVideoSrc(p.path)}
                     onOpen={() => p.url && setLightbox(gallery.indexOf(p.url))}
                     onRemove={editable ? () => removeExisting(p) : undefined}
                   />
@@ -593,6 +624,7 @@ export default function ActivityPanel({
                   <Thumb
                     key={p.key}
                     url={p.url}
+                    video={p.video}
                     badge="Baru"
                     onOpen={() => setLightbox(gallery.indexOf(p.url))}
                     onRemove={() => removePending(p.key)}
@@ -605,18 +637,18 @@ export default function ActivityPanel({
                     className="flex aspect-square flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line-strong text-xs text-stone transition-colors duration-200 hover:border-notion hover:bg-skytint hover:text-notion"
                   >
                     <ImagePlus size={20} />
-                    Tambah foto
+                    Foto / video
                   </button>
                 )}
                 {!editable && photos.length === 0 && (
-                  <p className="col-span-3 text-sm text-black/40">Tidak ada foto.</p>
+                  <p className="col-span-3 text-sm text-black/40">Tidak ada foto atau video.</p>
                 )}
               </div>
             )}
             <input
               ref={fileRef}
               type="file"
-              accept="image/*"
+              accept="image/*,video/mp4,video/webm,video/quicktime"
               multiple
               hidden
               onChange={(e) => {
@@ -626,7 +658,8 @@ export default function ActivityPanel({
             />
             {editable && (
               <p className="mt-2 text-xs text-stone">
-                Bisa pilih beberapa sekaligus atau seret ke sini. Maks 5 MB per foto. Boleh dikosongkan.
+                Bisa pilih beberapa sekaligus atau seret ke sini. Foto maks {fmtBytes(IMAGE_MAX_BYTES)}; video maks{" "}
+                {fmtBytes(VIDEO_MAX_BYTES)}, {VIDEO_MAX_SECONDS / 60} menit, {MAX_VIDEOS} video per aktivitas. Boleh dikosongkan.
               </p>
             )}
 
@@ -646,45 +679,13 @@ export default function ActivityPanel({
       </aside>
 
       {lightbox !== null && gallery[lightbox] && (
-        <div className="animate-fade-in fixed inset-0 z-[60] flex items-center justify-center bg-black/85" onClick={() => setLightbox(null)}>
-          <button className="absolute top-4 right-4 rounded-full p-2 text-white/80 hover:bg-white/10" aria-label="Tutup">
-            <X size={22} />
-          </button>
-          {gallery.length > 1 && (
-            <>
-              <button
-                className="absolute left-3 rounded-full p-2 text-white/80 hover:bg-white/10"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setLightbox((lightbox - 1 + gallery.length) % gallery.length);
-                }}
-                aria-label="Sebelumnya"
-              >
-                <ChevronLeft size={28} />
-              </button>
-              <button
-                className="absolute right-3 rounded-full p-2 text-white/80 hover:bg-white/10"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setLightbox((lightbox + 1) % gallery.length);
-                }}
-                aria-label="Berikutnya"
-              >
-                <ChevronRight size={28} />
-              </button>
-            </>
-          )}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={gallery[lightbox]}
-            alt=""
-            className="max-h-[88vh] max-w-[92vw] rounded-lg object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-          <span className="absolute bottom-4 text-sm text-white/70">
-            {lightbox + 1} / {gallery.length}
-          </span>
-        </div>
+        <Lightbox
+          images={gallery}
+          index={lightbox}
+          onIndex={setLightbox}
+          onClose={() => setLightbox(null)}
+          isVideo={isGalleryVideo}
+        />
       )}
     </div>
   );
@@ -704,11 +705,13 @@ function PropRow({ icon, label, children }: { icon: React.ReactNode; label: stri
 
 function Thumb({
   url,
+  video,
   badge,
   onOpen,
   onRemove,
 }: {
   url: string | null;
+  video?: boolean;
   badge?: string;
   onOpen: () => void;
   onRemove?: () => void;
@@ -717,8 +720,19 @@ function Thumb({
     <div className="group relative aspect-square overflow-hidden rounded-lg border border-line bg-canvas">
       {url ? (
         <button type="button" onClick={onOpen} className="h-full w-full">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt="" className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]" />
+          {video ? (
+            <>
+              <video src={`${url}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full bg-black object-cover" />
+              <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white">
+                  <Play size={15} fill="currentColor" className="ml-0.5" />
+                </span>
+              </span>
+            </>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={url} alt="" className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]" />
+          )}
         </button>
       ) : (
         <div className="flex h-full items-center justify-center text-xs text-stone">Tidak tersedia</div>
@@ -730,7 +744,7 @@ function Thumb({
         <button
           type="button"
           onClick={onRemove}
-          aria-label="Hapus foto"
+          aria-label={video ? "Hapus video" : "Hapus foto"}
           className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
         >
           <X size={14} />

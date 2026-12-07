@@ -14,7 +14,12 @@ Aplikasi pencatat aktivitas harian bergaya Notion: kalender 24 jam (Hari / Mingg
   - Garis merah menandai jam sekarang. Klik slot kosong untuk membuat aktivitas di jam itu.
 - **Kategori dinamis per pengguna**: setiap akun mendapat 7 kategori bawaan (Bekerja, Belajar, Olahraga, Istirahat, Pribadi, Sosial, Lainnya). Nama, emoji, warna (10 pilihan), dan urutannya bisa diubah, ditambah, atau dihapus di **Pengaturan → Kategori aktivitas**. Kategori baru juga bisa dibuat langsung dari panel aktivitas lewat tombol **+ Baru**. Jika sebuah kategori dihapus, aktivitasnya tetap ada dan menjadi "Tanpa kategori".
 - **Detail aktivitas** (panel samping ala Notion): judul, kategori, status (Direncanakan, Sedang berjalan, Selesai, Dilewati), tanggal, jam mulai/selesai (bisa melewati tengah malam), dan catatan.
-- **Foto opsional**: 0–10 foto per aktivitas, maks 5 MB per foto, bisa diseret ke panel. Klik foto untuk membuka lightbox.
+- **Foto & video opsional**: 0–10 media per aktivitas. Foto maks 5 MB; video (MP4/WebM/MOV) maks 50 MB, 3 menit, dan 3 video per aktivitas. Bisa diseret ke panel; klik untuk membuka lightbox.
+- **Kalender fleksibel**:
+  - klik kanan (di HP: tekan lama) membuka menu: edit, tandai selesai, status, kategori, duplikat, duplikat ke besok, pindah ke besok/kemarin/tanggal lain, posting atau batalkan posting, pilih, dan hapus;
+  - Ctrl/⌘/Shift + klik untuk memilih beberapa aktivitas, lalu jalankan aksi sekaligus dari toolbar di bawah. Pintasan: Ctrl+A pilih semua, Ctrl+D duplikat, Delete hapus, Esc batal pilih;
+  - geser (drag) blok aktivitas ke jam atau hari lain di tampilan Hari/Minggu; semua yang dipilih ikut bergeser. Tarik tepi bawah blok untuk mengubah durasi. Di tampilan Bulan, seret aktivitas ke tanggal lain. Pindah dan ubah durasi bisa diurungkan.
+- **Postingan**: menu titik tiga (edit, tandai selesai, batalkan posting, bagikan, salin link, hapus), tombol Suka, Komentar, dan Bagikan. Link yang dibagikan membuka `/p/{id}`.
 - **Multi-user**: setiap akun hanya bisa membaca dan mengubah datanya sendiri. Ini dijaga oleh Row Level Security di database, bukan hanya oleh UI.
 - **Profil publik**: aktifkan di Pengaturan. Orang lain (termasuk yang belum login) bisa melihat kalender dan foto di `/u/username` tanpa bisa mengubahnya. Halaman `/explore` menampilkan semua profil publik.
 

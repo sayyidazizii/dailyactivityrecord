@@ -5,8 +5,9 @@ import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PHOTO_BUCKET } from "@/lib/types";
 import Lightbox from "../Lightbox";
+import { MediaPreview } from "../feed/PhotoGrid";
 
-/** Semua foto aktivitas milik satu user, grid 3 kolom */
+/** Semua foto & video aktivitas milik satu user, grid 3 kolom */
 export default function PhotosTab({ userId }: { userId: string }) {
   const supabase = useMemo(() => createClient(), []);
   const [urls, setUrls] = useState<string[] | null>(null);
@@ -37,17 +38,16 @@ export default function PhotosTab({ userId }: { userId: string }) {
   }
 
   if (urls.length === 0) {
-    return <div className="card p-10 text-center text-graphite">Belum ada foto.</div>;
+    return <div className="card p-10 text-center text-graphite">Belum ada foto atau video.</div>;
   }
 
   return (
     <div className="card p-4">
-      <h2 className="mb-3 text-[17px] font-semibold">Foto · {urls.length}</h2>
+      <h2 className="mb-3 text-[17px] font-semibold">Foto & video · {urls.length}</h2>
       <div className="grid grid-cols-3 gap-1.5">
         {urls.map((u, i) => (
-          <button key={u} onClick={() => setOpen(i)} className="aspect-square overflow-hidden rounded-md bg-canvas">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={u} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-200 hover:scale-[1.04]" />
+          <button key={u} onClick={() => setOpen(i)} className="relative aspect-square overflow-hidden rounded-md bg-canvas">
+            <MediaPreview src={u} />
           </button>
         ))}
       </div>

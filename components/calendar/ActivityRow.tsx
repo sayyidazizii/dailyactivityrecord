@@ -5,21 +5,22 @@ import DoneCheckbox from "./DoneCheckbox";
 import type { Activity } from "@/lib/types";
 import { STATUSES } from "@/lib/categories";
 import { useCategories } from "./CategoriesContext";
+import { useActivityHandlers } from "./Interaction";
 import { fmtDuration, fmtTime } from "@/lib/date";
 
 export default function ActivityRow({
   activity: a,
   now,
   editable,
-  onClick,
   onToggleDone,
 }: {
   activity: Activity;
   now: Date;
   editable: boolean;
-  onClick: () => void;
   onToggleDone?: () => void;
 }) {
+  const h = useActivityHandlers(a);
+  const selected = !!h["data-selected"];
   const cat = useCategories().view(a.category_id);
   const st = STATUSES[a.status];
   const start = new Date(a.start_at);
@@ -29,8 +30,13 @@ export default function ActivityRow({
 
   return (
     <div
-      className={`group flex items-start gap-3 rounded-lg px-2.5 py-2 transition-colors duration-200 hover:bg-hover ${
-        live ? "bg-skytint/60" : ""
+      onContextMenu={h.onContextMenu}
+      onTouchStart={h.onTouchStart}
+      onTouchMove={h.onTouchMove}
+      onTouchEnd={h.onTouchEnd}
+      onTouchCancel={h.onTouchCancel}
+      className={`group flex items-start gap-3 rounded-lg px-2.5 py-2 transition-colors duration-200 select-none [-webkit-touch-callout:none] ${
+        selected ? "bg-skytint ring-2 ring-notion ring-inset" : live ? "bg-skytint/60 hover:bg-hover" : "hover:bg-hover"
       }`}
     >
       {editable && onToggleDone ? (
@@ -39,7 +45,7 @@ export default function ActivityRow({
         <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: cat.color }} />
       )}
 
-      <button onClick={onClick} className="min-w-0 flex-1 text-left">
+      <button onClick={h.onClick} onKeyDown={h.onKeyDown} aria-pressed={selected || undefined} className="min-w-0 flex-1 text-left">
         <div className="flex items-baseline gap-2">
           <span className="shrink-0 text-xs font-medium text-stone tabular-nums">
             {fmtTime(start)} – {fmtTime(end)}
